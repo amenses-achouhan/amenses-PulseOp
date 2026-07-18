@@ -1,0 +1,74 @@
+# See https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
+
+# compiled output
+dist
+tmp
+out-tsc
+build
+
+# dependencies
+node_modules
+
+# local environment
+.env
+.env.local
+
+# generated Prisma client
+libs/data-access/prisma/generated/
+generated/prisma/
+
+# IDEs and editors
+/.idea
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+
+# IDE - VSCode
+.vscode/*
+.vscode/settings.json
+.vscode/tasks.json
+.vscode/launch.json
+.vscode/extensions.json
+
+# misc
+/.sass-cache
+/connect.lock
+/coverage
+/libpeerconnection.log
+npm-debug.log
+yarn-error.log
+testem.log
+/typings
+*.log
+
+# System Files
+.DS_Store
+Thumbs.db
+
+# Nx
+.nx/cache
+.nx/workspace-data
+.nx/polygraph
+.nx/self-healing
+.nx/migrate-runs
+
+# pnpm
+.pnpm-store
+
+# Next.js
+.next
+out
+
+# Test
+test-output
+vite.config.*.timestamp*
+
+# AI tool configs
+.claude/
+.cursor/
+CLAUDE.md
+AGENTS.md
+opencode.json

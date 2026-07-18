@@ -1,0 +1,57 @@
+# -----------------------------
+# Builder Stage
+# -----------------------------
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+
+ENV CI=true
+
+RUN corepack enable \
+  && corepack prepare pnpm@10.34.5 --activate
+
+# Copy dependency manifests and config for layer caching
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/worker/package.json ./apps/worker/
+COPY libs/ ./libs/
+COPY prisma/ ./prisma
+COPY nx.json ./
+COPY tsconfig.json ./
+COPY tsconfig.base.json ./
+
+# Copy TypeScript configs and source files needed for compilation
+COPY apps/worker/tsconfig.app.json ./apps/worker/
+COPY apps/worker/src/ ./apps/worker/src/
+
+# Run pnpm install with postinstall scripts enabled (pnpm.onlyBuiltDependencies in package.json)
+RUN pnpm config set minimumReleaseAge 0 \
+  && pnpm install --frozen-lockfile
+
+RUN pnpm prisma generate
+
+RUN pnpm nx build worker
+
+# -----------------------------
+# Runtime Stage
+# -----------------------------
+FROM node:22-alpine
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+RUN corepack enable \
+  && corepack prepare pnpm@10.34.5 --activate
+
+COPY --from=builder /app/apps/worker/dist ./
+
+# Copy node_modules from builder to preserve all dependencies (dotenv, etc.)
+COPY --from=builder /app/node_modules ./node_modules
+
+# Copy Prisma schema (required for runtime)
+COPY --from=builder /app/prisma ./prisma
+
+# Re-generate Prisma Client for Alpine runtime
+RUN npx prisma generate --schema=./prisma/schema.prisma
+
+CMD ["node", "main.js"]

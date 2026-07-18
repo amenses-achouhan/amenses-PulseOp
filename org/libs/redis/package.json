@@ -1,0 +1,12 @@
+{
+  "name": "@pulseops/redis",
+  "version": "0.0.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "packageManager": "pnpm@10.34.5",
+  "dependencies": {
+    "tslib": "^2.3.0"
+  }
+}

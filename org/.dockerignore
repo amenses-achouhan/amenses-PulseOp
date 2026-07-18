@@ -1,0 +1,15 @@
+.git
+.github
+
+node_modules
+dist
+tmp
+coverage
+
+# .next
+.nx
+
+.vscode
+
+.env.local
+*.log

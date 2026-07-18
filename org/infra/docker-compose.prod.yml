@@ -1,0 +1,116 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: pulseops-postgres
+    restart: unless-stopped
+
+    env_file:
+      - .env.production
+
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+    networks:
+      - pulseops-network
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: pulseops-redis
+    restart: unless-stopped
+
+    volumes:
+      - redis-data:/data
+
+    networks:
+      - pulseops-network
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 5
+      timeout: 5s
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile.api
+
+    container_name: pulseops-api
+
+    restart: unless-stopped
+
+    env_file:
+      - .env.production
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+    ports:
+      - "3000:3000"
+
+    networks:
+      - pulseops-network
+
+  worker:
+    build:
+      context: ..
+      dockerfile: apps/worker/Dockerfile.worker
+
+    container_name: pulseops-worker
+
+    restart: unless-stopped
+
+    env_file:
+      - .env.production
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+    networks:
+      - pulseops-network
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile.web
+
+    container_name: pulseops-web
+
+    restart: unless-stopped
+
+    env_file:
+      - .env.production
+
+    depends_on:
+      api:
+        condition: service_started
+
+    ports:
+      - "80:3000"
+
+    networks:
+      - pulseops-network
+
+volumes:
+  postgres-data:
+  redis-data:
+
+networks:
+  pulseops-network:
+    driver: bridge

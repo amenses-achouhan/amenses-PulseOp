@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "importHelpers": true,
+    "isolatedModules": true,
+    "lib": ["es2022"],
+    "module": "commonjs",
+    "moduleResolution": "node10",
+    "noEmitOnError": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "es2022",
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+   "paths": {
+  "@pulseops/data-access": ["libs/data-access/src/index.ts"],
+  "@pulseops/data-access/prisma": ["libs/data-access/prisma/index.ts"],
+
+  "@pulseops/logger": ["libs/logger/src/index.ts"],
+  "@pulseops/redis": ["libs/redis/src/index.ts"],
+  "@pulseops/queues": ["libs/queues/src/index.ts"]
+}
+  }
+}

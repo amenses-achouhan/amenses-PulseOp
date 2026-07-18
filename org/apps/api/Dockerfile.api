@@ -1,0 +1,67 @@
+# =====================================================
+# Builder
+# =====================================================
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+
+RUN apk add --no-cache openssl
+
+RUN corepack enable \
+  && corepack prepare pnpm@10.34.5 --activate
+
+# Copy only dependency manifests first for Docker layer caching
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json ./apps/api/
+COPY libs/ ./libs/
+COPY prisma/ ./prisma
+COPY nx.json ./
+COPY tsconfig.json ./
+COPY tsconfig.base.json ./
+
+# Copy TypeScript configs and source files needed for compilation
+COPY apps/api/tsconfig.app.json ./apps/api/
+COPY apps/api/src/ ./apps/api/src/
+
+# Install dependencies (postinstall scripts allowed via pnpm.onlyBuiltDependencies)
+RUN pnpm install --frozen-lockfile
+
+# Generate Prisma Client
+RUN npx prisma generate --schema=prisma/schema.prisma
+
+# Build + prune
+RUN pnpm nx run @org/api:prune
+
+
+# =====================================================
+# Runtime
+# =====================================================
+FROM node:22-alpine AS runtime
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+RUN apk add --no-cache openssl
+
+RUN corepack enable \
+  && corepack prepare pnpm@10.34.5 --activate
+
+# Copy pruned application and workspace modules
+COPY --from=builder /app/apps/api/dist ./
+
+# Copy workspace_modules (contains built local packages like @pulseops/queues)
+COPY --from=builder /app/apps/api/dist/workspace_modules ./workspace_modules
+
+# Copy Prisma schema
+COPY --from=builder /app/prisma ./prisma
+
+# Copy pruned node_modules from builder (already has prod deps resolved)
+COPY --from=builder /app/node_modules ./node_modules
+
+# Generate Prisma Client at runtime (ensures correct binary for Alpine)
+RUN npx prisma generate --schema=./prisma/schema.prisma
+
+EXPOSE 3000
+
+CMD ["node", "main.js"]
