@@ -1,3 +1,7 @@
-// Public barrel for @pulseops/data-access
-// Repository scaffolds are exported for consumers to type-check against.
-export { UserRepository } from './repositories/user.repository.js';
+export { prisma } from './prisma/client';
+export { createTenantIsolatedClient } from './prisma/tenant-extension';
+export * from './prisma/client';
+export * from './prisma/tenant-extension';
+export * from './repositories/base.repository';
+export * from './repositories/integration.repository';
+export * from './repositories/user.repository';

@@ -1,4 +1,4 @@
-{
+﻿{
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
@@ -8,10 +8,10 @@
   },
   "include": [
     "src/**/*.ts",
-    "prisma/**/*.ts"
+    "src/prisma/**/*.ts"
   ],
   "exclude": [
-    "prisma/generated/**/*",
+    "src/prisma/generated/**/*",
     "dist/**/*"
   ]
 }

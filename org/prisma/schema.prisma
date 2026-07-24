@@ -1,3 +1,20 @@
+// ═══════════════════════════════════════════════════════════════════════
+// PulseOps — Core Database Schema
+// PostgreSQL 16 + Prisma ORM
+//
+// IMPORTANT — Partial Index Disclaimer:
+// The following uniqueness constraints are NOT expressed via @unique
+// or @@unique in this schema file. They are enforced exclusively via
+// raw SQL partial indexes in the migration file:
+//
+//   - Tenant.slug (unique only when deleted_at IS NULL)
+//   - Invite (tenantId, email) (unique only when status = 'pending')
+//   - Integration (tenantId, type) (unique only when deleted_at IS NULL)
+//
+// Any future `prisma migrate dev` must have its generated SQL manually
+// diffed before applying, or these WHERE clauses can silently get dropped.
+// ═══════════════════════════════════════════════════════════════════════
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,9 +24,233 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ── ENUMS ──────────────────────────────────────────────────────────────
+
+enum TenantRole {
+  OWNER
+  MAINTAINER
+  DEVELOPER
+  VIEWER
+
+  @@map("tenant_role")
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+
+  @@map("invite_status")
+}
+
+enum IntegrationType {
+  GITHUB
+  GITLAB
+  BITBUCKET
+
+  @@map("integration_type")
+}
+
+enum IntegrationStatus {
+  ACTIVE
+  DISCONNECTED
+  ERROR
+
+  @@map("integration_status")
+}
+
+// ── MODELS ─────────────────────────────────────────────────────────────
+
+/// Subscriptions / pricing plan a Tenant subscribes to.
+model Plan {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String   @unique @db.VarChar(50)
+  priceMonthly    Int      @map("price_monthly")
+  priceYearly     Int      @map("price_yearly")
+  maxUsers        Int      @map("max_users")
+  maxIntegrations Int      @map("max_integrations")
+  features        Json     @default("{}")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenants Tenant[]
+
+  @@map("plans")
+}
+
+/// Organisation / workspace — the core tenancy boundary.
+model Tenant {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug      String    @db.VarChar(100)
+  name      String    @db.VarChar(255)
+  planId    String    @map("plan_id") @db.Uuid
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  plan                Plan                 @relation(fields: [planId], references: [id], onDelete: Restrict)
+  tenantUsers         TenantUser[]
+  invites             Invite[]
+  sessions            Session[]
+  auditLogs           AuditLog[]
+  integrations        Integration[]
+  githubInstallations GithubInstallation[]
+
+  // NOTE: slug uniqueness (only when deleted_at IS NULL) is enforced
+  // via a raw SQL partial index in the migration — not via @unique here.
+
+  @@index([slug])
+  @@index([planId])
+  @@map("tenants")
+}
+
+/// Person who can authenticate and belong to one or more tenants.
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String   @unique @db.VarChar(255)
+  passwordHash String?  @map("password_hash") @db.VarChar(255)
+  firstName    String   @map("first_name") @db.VarChar(100)
+  lastName     String   @map("last_name") @db.VarChar(100)
+  avatarUrl    String?  @map("avatar_url") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenantUsers TenantUser[]
+  invitesSent Invite[]     @relation("InvitedBy")
+  sessions    Session[]
+  auditLogs   AuditLog[]   @relation("ActorUser")
+
+  @@map("users")
+}
+
+/// Join table linking User to Tenant with a role.
+model TenantUser {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  userId    String     @map("user_id") @db.Uuid
+  role      TenantRole @default(VIEWER)
+  joinedAt  DateTime   @default(now()) @map("joined_at") @db.Timestamptz(6)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("tenant_users")
+}
+
+/// Pending invitation for a user to join a tenant.
+model Invite {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String       @map("tenant_id") @db.Uuid
+  email       String       @db.VarChar(255)
+  role        TenantRole   @default(VIEWER)
+  token       String       @unique @db.VarChar(255)
+  status      InviteStatus @default(PENDING)
+  invitedById String?      @map("invited_by_id") @db.Uuid
+  expiresAt   DateTime     @map("expires_at") @db.Timestamptz(6)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy User?  @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  // NOTE: (tenantId, email) uniqueness only when status = 'pending' is
+  // enforced via a raw SQL partial index in the migration — not via @@unique here.
+
+  @@index([tenantId])
+  @@index([email])
+  @@index([invitedById])
+  @@map("invites")
+}
+
+/// Authenticated user session within a tenant context.
+model Session {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  token     String   @unique @db.VarChar(255)
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  userAgent String?  @map("user_agent") @db.VarChar(500)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Immutable audit trail — created, never updated.
+model AuditLog {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  actorId   String?  @map("actor_id") @db.Uuid
+  action    String   @db.VarChar(100)
+  entity    String   @db.VarChar(100)
+  entityId  String?  @map("entity_id") @db.VarChar(255)
+  payload   Json?
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor  User?  @relation("ActorUser", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([actorId])
+  @@map("audit_logs")
+}
+
+/// External platform integration (GitHub, GitLab, Bitbucket, etc.).
+model Integration {
+  id        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String            @map("tenant_id") @db.Uuid
+  type      IntegrationType
+  status    IntegrationStatus @default(ACTIVE)
+  config    Json?
+  deletedAt DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  githubInstallations GithubInstallation[]
+  // NOTE: (tenantId, type) uniqueness only when deleted_at IS NULL is
+  // enforced via a raw SQL partial index in the migration — not via @@unique here.
+
+  // Load-bearing composite unique — enables a real composite FK on
+  // GithubInstallation, preventing orphaned / cross-tenant rows.
+  @@unique([tenantId, id])
+  @@index([tenantId])
+  @@map("integrations")
+}
+
+/// GitHub-specific installation metadata, tied to an Integration.
+model GithubInstallation {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  integrationId  String   @map("integration_id") @db.Uuid
+  installationId BigInt   @map("installation_id")
+  accountName    String   @map("account_name") @db.VarChar(255)
+  targetType     String   @map("target_type") @db.VarChar(50)
+  permissions    Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Genuine composite foreign key — references Integration's @@unique([tenantId, id]).
+  // This makes it impossible at the DB level for a GithubInstallation to
+  // point at an Integration belonging to a different tenant.
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  integration Integration @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([integrationId])
+  @@map("github_installations")
 }
