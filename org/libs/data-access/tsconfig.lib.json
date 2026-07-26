@@ -1,17 +1,18 @@
-﻿{
+{
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": ".",
+    "rootDir": "src",
     "outDir": "dist",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "emitDeclarationOnly": false
   },
   "include": [
-    "src/**/*.ts",
-    "src/prisma/**/*.ts"
+    "src/**/*.ts"
   ],
   "exclude": [
-    "src/prisma/generated/**/*",
+    "**/*.spec.ts",
     "dist/**/*"
   ]
 }

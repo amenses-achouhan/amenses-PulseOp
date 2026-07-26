@@ -1,10 +1,37 @@
 import fp from 'fastify-plugin';
-import { prisma } from '@pulseops/data-access/prisma';
+import { FastifyPluginAsync } from 'fastify';
+import { PrismaClient } from '@prisma/client';
 
-export default fp(async (fastify) => {
-  fastify.decorate('prisma', prisma);
+declare module 'fastify' {
+  interface FastifyInstance {
+    prisma: PrismaClient;
+  }
+}
 
-  fastify.addHook('onClose', async () => {
-    await prisma.$disconnect();
+const prismaPlugin: FastifyPluginAsync = async (fastify) => {
+  // Prevent re-decorating if tests have already decorated fastify.prisma
+  if (!fastify.hasDecorator('prisma')) {
+    const prisma = new PrismaClient();
+
+    try {
+      await prisma.$connect();
+    } catch (err) {
+      fastify.log.error(err, 'Failed to connect Prisma client');
+    }
+
+    fastify.decorate('prisma', prisma);
+  }
+
+  // Safely handle disconnect during Fastify server closure
+  fastify.addHook('onClose', async (server) => {
+    try {
+      if (server.prisma && typeof server.prisma.$disconnect === 'function') {
+        await server.prisma.$disconnect();
+      }
+    } catch (err) {
+      server.log.error(err, 'Error disconnecting Prisma client');
+    }
   });
-});
+};
+
+export default fp(prismaPlugin);

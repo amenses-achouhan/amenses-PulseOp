@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 // import { redis } from '@pulseops/data-access/redis';
-import { prisma } from '@pulseops/data-access/prisma';
+// import { prisma } from '@pulseops/data-access/prisma';
+import { prisma } from '@pulseops/data-access';
 
 export default async function healthRoutes(app: FastifyInstance) {
   /**

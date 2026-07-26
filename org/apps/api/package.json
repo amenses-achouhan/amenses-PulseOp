@@ -97,7 +97,8 @@
       },
       "test": {
         "options": {
-          "passWithNoTests": true
+          "passWithNoTests": true,
+          "forceExit": true
         }
       }
     }
@@ -113,6 +114,7 @@
     "dotenv": "^17.4.2",
     "fastify": "~5.2.1",
     "fastify-plugin": "~5.0.1",
+    "@pulseops/auth": "workspace:*",
     "prisma": "^6.19.3"
   }
 }

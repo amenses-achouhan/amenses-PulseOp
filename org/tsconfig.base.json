@@ -16,13 +16,16 @@
     "target": "es2022",
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
-   "paths": {
-  "@pulseops/data-access": ["libs/data-access/src/index.ts"],
-  "@pulseops/data-access/prisma": ["libs/data-access/prisma/index.ts"],
-
-  "@pulseops/logger": ["libs/logger/src/index.ts"],
-  "@pulseops/redis": ["libs/redis/src/index.ts"],
-  "@pulseops/queues": ["libs/queues/src/index.ts"]
-}
+    "paths": {
+      "@pulseops/auth": ["libs/auth/src/index.ts"],
+      "@pulseops/shared": ["libs/shared/src/index.ts"],
+      "@pulseops/data-access": ["libs/data-access/src/index.ts"],
+      "@pulseops/data-access/prisma": ["libs/data-access/prisma/index.ts"],
+      "@pulseops/config": ["libs/config/src/index.ts"],
+      "@pulseops/domain": ["libs/domain/src/index.ts"],
+      "@pulseops/logger": ["libs/logger/src/index.ts"],
+      "@pulseops/redis": ["libs/redis/src/index.ts"],
+      "@pulseops/queues": ["libs/queues/src/index.ts"]
+    }
   }
 }

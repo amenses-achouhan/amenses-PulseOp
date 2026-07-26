@@ -1,0 +1,2 @@
+@echo off
+powershell -Command "$files = @('libs/auth/src/jwt/jwt.service.ts', 'libs/auth/src/session/session.service.ts', 'libs/auth/src/__tests__/auth-core.spec.ts'); foreach ($f in $files) { $c = Get-Content $f -Raw; Write-Output 'Before fix in ' $f; $c.Substring(0, [Math]::Min(60, $c.Length)); $c = $c.Replace('.\\errors\\', '..\\errors\\'); Set-Content $f $c -NoNewline -Encoding utf8; Write-Output '---' }"

@@ -1,0 +1,1 @@
+{"root":["./src/index.ts","./src/context/request-context.ts","./src/lib/data-access.ts","./src/prisma/client.ts","./src/prisma/tenant-extension.ts","./src/repositories/base.repository.ts","./src/repositories/integration.repository.ts","./src/repositories/session.repository.ts","./src/repositories/user.repository.ts"],"version":"5.9.3"}

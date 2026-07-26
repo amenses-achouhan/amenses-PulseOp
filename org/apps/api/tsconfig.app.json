@@ -26,7 +26,13 @@
   ],
   "references": [
     {
+      "path": "../../libs/auth"
+    },
+    {
       "path": "../../libs/redis"
+    },
+    {
+      "path": "../../libs/queues"
     },
     {
       "path": "../../libs/logger"
@@ -35,7 +41,19 @@
       "path": "../../libs/data-access"
     },
     {
-      "path": "../../libs/queues"
+      "path": "././libs/auth"
+    },
+    {
+      "path": "././libs/redis"
+    },
+    {
+      "path": "././libs/logger"
+    },
+    {
+      "path": "././libs/data-access"
+    },
+    {
+      "path": "././libs/queues"
     }
   ]
 }

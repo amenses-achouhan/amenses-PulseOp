@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { prisma } from '@pulseops/data-access/prisma';
+import { prisma } from '@pulseops/data-access';
 import { Worker } from 'bullmq';
 import { workerConnection} from '@pulseops/queues';
 
