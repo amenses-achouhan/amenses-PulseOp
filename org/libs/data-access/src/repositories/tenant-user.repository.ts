@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient, Role } from "@prisma/client";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -8,7 +8,7 @@ export class TenantUserRepository {
   create(data: {
     tenantId: string;
     userId: string;
-    role?: "OWNER" | "ADMIN" | "MEMBER";
+    role?: Role;
   }) {
     return this.db.tenantUser.create({
       data,
@@ -22,6 +22,15 @@ export class TenantUserRepository {
           tenantId,
           userId,
         },
+      },
+    });
+  }
+
+  findByUserId(userId: string) {
+    return this.db.tenantUser.findFirst({
+      where: { userId },
+      include: {
+        tenant: true,
       },
     });
   }

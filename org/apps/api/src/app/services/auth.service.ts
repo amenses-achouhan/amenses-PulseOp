@@ -1,4 +1,5 @@
 import bcrypt from "bcrypt";
+import { Role } from "@prisma/client";
 import { prisma } from "@pulseops/data-access/prisma";
 import {
   UserRepository,
@@ -13,6 +14,11 @@ type SignupDto = {
   name?: string;
 };
 
+type LoginDto = {
+  email: string;
+  password: string;
+};
+
 export class AuthService {
   async signup({
     email,
@@ -25,39 +31,67 @@ export class AuthService {
       const tenantRepository = new TenantRepository(tx);
       const tenantUserRepository = new TenantUserRepository(tx);
 
-      // Check if email already exists
       const existingUser = await userRepository.findByEmail(email);
 
       if (existingUser) {
         throw new Error("User with this email already exists");
       }
 
-      // Hash password
       const passwordHash = await bcrypt.hash(password, 10);
 
-      // Create tenant
       const tenant = await tenantRepository.create({
         name: tenantName,
       });
 
-      // Create user
       const user = await userRepository.create({
         email,
         passwordHash,
         name,
       });
 
-      // Create tenant membership with OWNER role
       await tenantUserRepository.create({
         tenantId: tenant.id,
         userId: user.id,
-        role: "OWNER",
+        role: Role.OWNER,
       });
 
       return {
         user,
         tenant,
+        role: Role.OWNER,
       };
     });
+  }
+
+  async login({ email, password }: LoginDto) {
+    const userRepository = new UserRepository(prisma);
+    const tenantUserRepository = new TenantUserRepository(prisma);
+
+    const user = await userRepository.findByEmail(email);
+
+    if (!user) {
+      throw new Error("Invalid email or password");
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+      password,
+      user.passwordHash
+    );
+
+    if (!isPasswordValid) {
+      throw new Error("Invalid email or password");
+    }
+
+    const membership = await tenantUserRepository.findByUserId(user.id);
+
+    if (!membership) {
+      throw new Error("User is not associated with any tenant");
+    }
+
+    return {
+      user,
+      tenant: membership.tenant,
+      role: membership.role,
+    };
   }
 }

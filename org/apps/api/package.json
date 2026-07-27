@@ -84,7 +84,7 @@
         ],
         "options": {
           "buildTarget": "@org/api:build",
-          "runBuildTargetDependencies": false
+          "runBuildTargetDependencies": true
         },
         "configurations": {
           "development": {
