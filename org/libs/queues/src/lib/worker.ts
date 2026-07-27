@@ -1,5 +1,5 @@
 import { Worker } from 'bullmq';
-import { workerConnection } from '@pulseops/queues';
+import { workerConnection } from './redis';
 
 new Worker(
   'test-queue',

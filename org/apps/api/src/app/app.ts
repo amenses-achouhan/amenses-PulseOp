@@ -2,7 +2,9 @@ import path from 'path';
 import type { FastifyInstance } from 'fastify';
 import AutoLoad from '@fastify/autoload';
 
-export interface AppOptions {}
+import type { FastifyPluginOptions } from 'fastify';
+
+export type AppOptions = FastifyPluginOptions;
 
 export async function app(fastify: FastifyInstance, opts: AppOptions) {
   await fastify.register(AutoLoad, {

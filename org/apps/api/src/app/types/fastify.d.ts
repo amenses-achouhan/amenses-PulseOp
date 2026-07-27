@@ -22,7 +22,4 @@ declare module 'fastify' {
     prisma: PrismaClient;
   }
 
-  interface FastifyRequest {
-    // We'll add auth-related types here later
-  }
 }
