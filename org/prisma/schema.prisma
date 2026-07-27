@@ -13,6 +13,13 @@ enum Role {
   MEMBER
 }
 
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
 model User {
   id           String  @id @default(cuid())
   email        String  @unique
@@ -30,6 +37,7 @@ model Tenant {
   name String
 
   memberships TenantUser[]
+  invites Invite[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -49,4 +57,22 @@ model TenantUser {
   createdAt DateTime @default(now())
 
   @@unique([tenantId, userId])
+}
+
+model Invite {
+  id String @id @default(cuid())
+
+  email String
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  role Role @default(MEMBER)
+
+  status InviteStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, email])
 }
