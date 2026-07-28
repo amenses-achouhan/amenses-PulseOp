@@ -24,6 +24,14 @@ export default function LoginPage() {
             });
 
             localStorage.setItem('token', result.token);
+            localStorage.setItem(
+                'user',
+                JSON.stringify({
+                    ...result.user,
+                    role: result.role,
+                    tenant: result.tenant,
+                })
+            );
 
             alert('Login successful!');
 

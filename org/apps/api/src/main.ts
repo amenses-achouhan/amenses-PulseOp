@@ -9,6 +9,7 @@ async function bootstrap() {
   const server = Fastify({ logger: true });
 
   await server.register(app);
+
   await server.listen({ port, host });
 }
 

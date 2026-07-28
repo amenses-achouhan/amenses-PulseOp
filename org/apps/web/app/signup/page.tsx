@@ -3,9 +3,11 @@
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { signup } from '../../services/auth.service';
+import { useRouter } from "next/navigation";
 
 export default function SignupPage() {
     const [name, setName] = useState('');
+    const router = useRouter();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [tenantName, setTenantName] = useState('');
@@ -24,8 +26,18 @@ export default function SignupPage() {
                 tenantName,
             });
 
-            console.log(result);
-            alert('Signup successful!');
+            localStorage.setItem("token", result.token);
+
+            localStorage.setItem(
+                "user",
+                JSON.stringify({
+                    ...result.user,
+                    tenant: result.tenant,
+                    role: result.role,
+                })
+            );
+
+            router.push("/dashboard");
         } catch (error) {
             if (error instanceof Error) {
                 alert(error.message);

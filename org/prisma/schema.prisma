@@ -9,8 +9,9 @@ datasource db {
 
 enum Role {
   OWNER
-  ADMIN
-  MEMBER
+  MAINTAINER
+  DEVELOPER
+  VIEWER
 }
 
 enum InviteStatus {
@@ -21,8 +22,8 @@ enum InviteStatus {
 }
 
 model User {
-  id           String  @id @default(cuid())
-  email        String  @unique
+  id           String @id @default(cuid())
+  email        String @unique
   passwordHash String
   name         String?
 
@@ -37,7 +38,7 @@ model Tenant {
   name String
 
   memberships TenantUser[]
-  invites Invite[]
+  invites     Invite[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -49,7 +50,7 @@ model TenantUser {
   tenantId String
   userId   String
 
-  role Role @default(MEMBER)
+  role Role
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -67,7 +68,7 @@ model Invite {
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  role Role @default(MEMBER)
+  role Role
 
   status InviteStatus @default(PENDING)
 
