@@ -1,20 +1,33 @@
-import { prisma } from '../../prisma/index.js';
+import { Prisma, PrismaClient } from "@prisma/client";
 
-/**
- * UserRepository scaffold.
- * Methods are stubbed — implement business logic in a future task.
- */
+type DbClient = PrismaClient | Prisma.TransactionClient;
+
 export class UserRepository {
-  async findById(_id: string): Promise<never> {
-    void prisma; // dependency declared — inject logic here
-    throw new Error('Not Implemented: UserRepository.findById');
+  constructor(private readonly db: DbClient) {}
+
+  findAll() {
+    return this.db.user.findMany();
   }
 
-  async findByEmail(_email: string): Promise<never> {
-    throw new Error('Not Implemented: UserRepository.findByEmail');
+  findById(id: string) {
+    return this.db.user.findUnique({
+      where: { id },
+    });
   }
 
-  async create(_data: { email: string; name?: string }): Promise<never> {
-    throw new Error('Not Implemented: UserRepository.create');
+  findByEmail(email: string) {
+    return this.db.user.findUnique({
+      where: { email },
+    });
+  }
+
+  create(data: {
+    email: string;
+    passwordHash: string;
+    name?: string;
+  }) {
+    return this.db.user.create({
+      data,
+    });
   }
 }
