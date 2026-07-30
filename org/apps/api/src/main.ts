@@ -1,9 +1,10 @@
 import 'dotenv/config';
 import Fastify from 'fastify';
 import { app } from './app/app';
+import { env } from './app/config/env';
 
-const host = process.env['HOST'] ?? '0.0.0.0';
-const port = Number(process.env['PORT'] ?? 3000);
+const host = env.HOST;
+const port = env.PORT;
 
 async function bootstrap() {
   const server = Fastify({ logger: true });

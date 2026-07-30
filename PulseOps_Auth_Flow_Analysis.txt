@@ -1,0 +1,1145 @@
+================================================================================
+PulseOps MVP v1 - Authentication & Invitation Flow
+COMPLETE CODEBASE ANALYSIS + GAP COMPARISON + IMPLEMENTATION PLAN
+================================================================================
+
+Author: Principal Software Architect
+Date: 2026-07-29
+Method: Full codebase audit of every source file, configuration file,
+         Prisma schema, migration, Docker config, and sprint planning docs.
+         Zero code was modified.
+
+This document is organized into three sections:
+  SECTION 1 - Current Flow Map (exactly what exists today)
+  SECTION 2 - Gap Comparison Table (target vs. current)
+  SECTION 3 - Implementation Plan (phased, ordered, with risks)
+
+
+================================================================================
+SECTION 1: CURRENT FLOW MAP
+================================================================================
+
+1.1 EXISTING INFRASTRUCTURE (Scaffolded but Not Wired)
+
+The following infrastructure exists but has ZERO authentication or
+invitation logic connected. Every file listed was opened and examined.
+
+--- DATABASE SCHEMA (prisma/schema.prisma) ---
+  One model only:
+
+  model User {
+    id        String   @id @default(cuid())
+    email     String   @unique
+    name      String?
+    createdAt DateTime @default(now())
+  }
+
+  Key observations:
+  - No password_hash field
+  - No status field (no state machine)
+  - No must_change_password flag
+  - No email_verified_at or last_login_at timestamps
+  - No relationships to any other models (no Org, Membership, Invitation)
+  - @unique on email is global - would prevent a person from holding
+    accounts in two different organizations under the same email
+  - Only 1 migration exists: 20260715074634_init (creates User table only)
+
+--- API LAYER (apps/api/) ---
+
+  main.ts:
+  - Boots Fastify on HOST:PORT (default 0.0.0.0:3000)
+  - Registers app plugin
+  - No JWT secret loading
+  - No auth middleware
+  - No CORS, Helmet, or rate-limit registration
+
+  app.ts:
+  - Registers plugins via @fastify/autoload from plugins/ directory
+  - Registers routes via @fastify/autoload from routes/ directory
+  - No authentication hooks
+
+  plugins/prisma.ts:
+  - Registers PrismaClient as fastify.prisma
+  - Adds onClose hook to disconnect Prisma
+  - No auth-related decoration
+
+  plugins/sensible.ts:
+  - Registers @fastify/sensible for HTTP error utilities
+  - No auth relevance
+
+  routes/health.ts:
+  - GET /health -> pings DB, returns { status: "ok" } or 503
+  - No auth (public health check - correct)
+
+  routes/root.ts:
+  - GET / -> returns { name, status, database }
+  - No auth (public info endpoint)
+
+  routes/test.ts:
+  - GET /queue/test -> enqueues a test BullMQ job
+  - No auth (public test endpoint - probably temporary)
+
+  services/user.service.ts:
+  - ENTIRE FILE COMMENTED OUT
+  - No service implementation exists
+
+  types/fastify.d.ts:
+  - Only augments FastifyInstance with prisma: PrismaClient
+  - No JWT, user, or tenant augmentation
+
+--- PLUGINS INSTALLED BUT NOT REGISTERED ---
+  The following are in root package.json dependencies but NOT registered
+  in any plugin file:
+  - @fastify/cors       (CORS headers)
+  - @fastify/helmet     (Security headers)
+  - @fastify/jwt        (JWT auth)
+  - @fastify/rate-limit (Rate limiting)
+  - @fastify/swagger    (API docs)
+
+--- DATA ACCESS LAYER (libs/data-access/) ---
+
+  libs/data-access/prisma/client.ts:
+  - Standard Singleton PrismaClient on globalThis
+  - Commented-out old import style remains in file
+
+  libs/data-access/prisma/index.ts:
+  - Exports { prisma } and { PrismaClient } type
+
+  libs/data-access/repositories/user.repository.ts (FUNCTIONAL VERSION):
+  - findAll() -> prisma.user.findMany()
+  - create(data: { email, name? }) -> prisma.user.create({ data })
+  - No password hashing
+  - No tenant scoping
+  - No status handling
+  - No findById or findByEmail methods
+
+  libs/data-access/src/repositories/user.repository.ts (STUB VERSION):
+  - findById(_id)           -> throws "Not Implemented"
+  - findByEmail(_email)     -> throws "Not Implemented"
+  - create(_data)           -> throws "Not Implemented"
+  - This is a DUPLICATE - two versions of the same file exist
+
+  libs/data-access/src/index.ts:
+  - Exports UserRepository from the STUB version (src/repositories)
+  - API imports prisma from "@pulseops/data-access/prisma" directly,
+    bypassing the barrel export
+
+--- QUEUES / WORKER (libs/queues/, apps/worker/) ---
+  - libs/queues/src/lib/redis.ts:
+    IORedis connections for producer and worker (separate instances)
+  - libs/queues/src/lib/test.queue.ts:
+    BullMQ Queue named "test-queue"
+  - libs/queues/src/lib/worker.ts:
+    CIRCULAR DEPENDENCY: imports from "@pulseops/queues" (its own package)
+    instead of using relative import "./redis.js"
+  - apps/worker/src/main.ts:
+    Connects Prisma, counts users, starts test-queue worker.
+    No auth-related worker logic.
+
+--- FRONTEND (apps/web/) ---
+
+  layout.tsx:
+  - Root HTML/body layout
+  - No QueryClientProvider (TanStack Query)
+  - No AuthProvider
+  - No theme provider
+  - No font loading (Google Fonts etc.)
+
+  page.tsx:
+  - 469 lines of Nx-generated boilerplate welcome page
+  - No login, no signup, no dashboard, no forms, no navigation
+
+  global.css:
+  - 501 lines of Nx boilerplate styles (dead code for the actual app)
+
+  app/api/hello/route.ts:
+  - No database interaction
+  - No auth
+
+--- CONFIGURATION ---
+
+  .env.example:
+  - DATABASE_URL, HOST, PORT, REDIS_URL, NODE_ENV
+  - NO JWT_SECRET
+  - NO SMTP/email config
+  - NO encryption key
+  - NO password pepper/secret
+
+  Docker/Infrastructure:
+  - docker-compose.yml: Postgres, Redis, API, Worker, Web
+  - .env.docker: POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, ports
+  - No JWT_SECRET or other auth-related env vars in any config file
+
+--- DEPENDENCIES (root package.json) ---
+
+  Installed but NOT YET USED for auth:
+  - @fastify/jwt       (JWT plugin - will need registration)
+  - @fastify/cors      (CORS - will need registration)
+  - @fastify/rate-limit (Rate limiting - will need registration)
+  - zod                (Schema validation - no schemas written yet)
+  - react-hook-form    (Form handling - no forms exist)
+  - uuid               (ID generation - Prisma uses cuid by default)
+
+  NOT INSTALLED (needed for auth):
+  - No argon2 or bcrypt package for password hashing
+  - No email/SMTP library (nodemailer, sendgrid, resend)
+  - No OAuth library (simple-oauth2, openid-client)
+
+--- TESTING ---
+
+  - apps/api/src/app/app.spec.ts: Placeholder test, no assertions
+  - No auth-specific test files anywhere
+  - No Supertest or API integration test setup
+  - Playwright installed but no E2E tests written
+
+--- SPRINT PLANNING DOCUMENT (Docs/sprint-planning.md) ---
+
+  Epics E2 (Tenant & Identity Management) and E3 (Auth & RBAC) define:
+  - POST /auth/login, /auth/refresh, /auth/logout
+  - POST /tenants, POST /invites/:token/accept
+  - JWT with sub, tenant_id, role, exp claims
+  - httpOnly refresh cookie
+  - RolesGuard + TenantGuard middleware
+  - @Roles() and @CurrentTenant() decorators
+  - Password hashing with argon2id
+  - Session persistence in sessions table
+  - These are fully specified but NOT IMPLEMENTED
+
+1.2 SUMMARY OF WHAT EXISTS
+
+  Everything that exists is INFRASTRUCTURE SCAFFOLDING:
+  - Monorepo setup (Nx + pnpm)
+  - Docker Compose (Postgres, Redis, API, Worker, Web)
+  - Fastify server skeleton with plugin system
+  - Next.js app skeleton
+  - Prisma with one model (User - 3 fields)
+  - BullMQ queue skeleton (test queue only)
+  - Comprehensive sprint plan document
+
+  Nothing exists that implements authentication, authorization,
+  invitation, user management, or any business logic.
+
+================================================================================
+SECTION 2: GAP COMPARISON TABLE
+================================================================================
+
+KEY: [MATCH]   = Already matches target - no change needed
+     [PARTIAL] = Partially implemented - needs modification
+     [MISSING] = Missing entirely - needs to be built
+     [CONFLICT]= Conflicts with target design - needs decision
+
+--- A. WORKSPACE CREATION (Owner Signup) ---
+
+A1. Landing page with Create       [MISSING]
+    Workspace form (Org Name,
+    Slug, Business Email,
+    Password, Phone)
+
+A2. Input validation via Zod       [MISSING]
+    Zod installed but not used.
+
+A3. DB Transaction:                [MISSING]
+    - Create User (Owner)           User model has no password_hash,
+    - Create Organization             no status, no timestamps
+    - Create Owner Membership       No Organization/Membership model
+    - Create Default Roles          No Roles/Teams/Settings models
+    - Create Default Teams          No transaction pattern exists
+    - Create Workspace Settings
+    - COMMIT
+
+A4. Send Verification Email        [MISSING]
+    No email config, no email
+    service, no templates, no
+    SMTP library installed.
+
+A5. Owner verifies email           [MISSING]
+    No email_verified_at field.
+
+A6. Owner Dashboard                [MISSING]
+    Nx boilerplate only.
+
+--- B. INVITE TEAM FLOW ---
+
+B1. Invite Member form             [MISSING]
+    (Full Name, Business Email,    No UI exists at all.
+    Role, Team)
+
+B2. Input validation               [MISSING]
+    Zod not used.
+
+B3. DB Transaction:                [MISSING]
+    - Create User as                No status field on User.
+      PENDING_INVITATION            No password generation/hashing.
+    - Generate + hash temp          No password library installed.
+      password (16-20 chars)        No Org Membership model.
+    - Create Org Membership as      No Invitation model.
+      INVITED                       No must_change_password flag.
+    - Create Invitation record
+      with token + 72h expiry
+    - must_change_password = true
+    - COMMIT
+
+B4. Send Invitation Email          [MISSING]
+    (contains temp password)       No email service.
+
+--- C. MEMBER ONBOARDING ---
+
+C1. Accept invitation link,        [MISSING]
+    validate token                 No invite tokens/endpoints.
+
+C2. Login screen with temp         [MISSING]
+    password (email read-only)     No auth endpoint exists.
+
+C3. Check must_change_password     [MISSING]
+    flag                           No such flag exists.
+
+C4. Force password change:         [MISSING]
+    Update hash, flip flags        No password change logic.
+    User->ACTIVE,                  No status state machine.
+    Membership->ACTIVE
+
+C5. Issue JWT -> Dashboard         [MISSING]
+                                   No JWT implementation.
+
+--- D. STANDARD LOGIN (post-first-login) ---
+
+D1. Sequential gate checks:        [MISSING]
+    - User exists?                  No auth middleware at all.
+    - Organization active?
+    - Membership active?
+    - Account status = ACTIVE?
+
+D2. Generate JWT -> Response       [MISSING]
+                                   No JWT secret configured.
+
+--- E. USER STATE MACHINE ---
+
+E1. PENDING_INVITATION             [MISSING]
+    -> INVITED                     No status field on User model.
+    -> PASSWORD_CHANGED
+    -> ACTIVE
+    -> SUSPENDED | DEACTIVATED
+
+--- F. SECURITY MODEL ---
+
+F1. Admin generates temp           [MISSING]
+    password server-side           No password generation logic.
+    (16-20 chars, crypto.random)   No crypto library installed.
+    Admin never knows real pwd.
+
+F2. Only password hash stored      [MISSING]
+                                   No password_hash field.
+
+F3. Invite token with 72h expiry   [MISSING]
+                                   No Invitation model.
+
+F4. Login gate checks (user,       [MISSING]
+    org, membership, status)       No gating middleware.
+
+--- G. API ROUTES ---
+
+    POST /auth/signup               [MISSING]
+    POST /auth/login                [MISSING]
+    POST /auth/refresh              [MISSING]
+    POST /auth/logout               [MISSING]
+    POST /tenants                   [MISSING]
+    GET  /tenants/:id               [MISSING]
+    POST /tenants/:id/invites       [MISSING]
+    POST /invites/:token/accept     [MISSING]
+    POST /auth/forgot-password      [MISSING]
+
+--- H. DATA MODEL (Prisma) ---
+
+H1. User additions:                [MISSING]
+    password_hash (String)
+    status (enum)
+    must_change_password (Boolean)
+    email_verified_at (DateTime?)
+    last_login_at (DateTime?)
+
+H2. Organization:                  [MISSING]
+    id, name, slug, owner_id,
+    status, createdAt, updatedAt
+
+H3. OrganizationMember:            [MISSING]
+    id, organization_id, user_id,
+    role_id, team_id, status,
+    invited_by, joined_at
+
+H4. Invitation:                    [MISSING]
+    id, organization_id, user_id,
+    invite_token, expires_at,
+    status, accepted_at, created_by
+
+H5. Role / Team / WorkspaceSettings[MISSING]
+
+H6. Session:                       [MISSING]
+    For refresh token tracking.
+
+--- I. AUTH MIDDLEWARE ---
+
+I1. JWT verification on            [MISSING]
+    protected routes
+
+I2. RolesGuard (role check)        [MISSING]
+
+I3. TenantGuard (tenant scoping)   [MISSING]
+
+I4. @Roles() decorator              [MISSING]
+
+I5. @CurrentTenant() decorator      [MISSING]
+
+--- J. PASSWORD HANDLING ---
+
+J1. argon2id hashing               [MISSING]
+                                   No argon2/bcrypt package installed.
+
+J2. Temp password generation       [MISSING]
+    (16-20 chars, crypto.random)
+
+J3. Password change endpoint       [MISSING]
+
+J4. Password validation rules      [MISSING]
+    (min length, complexity)
+
+--- K. SESSION MANAGEMENT ---
+
+K1. JWT access token (15min)       [MISSING]
+    with sub, tenant_id, role
+
+K2. Refresh token (7 days)         [MISSING]
+    httpOnly cookie
+
+K3. Session table for refresh      [MISSING]
+    token hashes
+
+--- L. FRONTEND PAGES ---
+
+L1. Create Workspace page          [MISSING]
+
+L2. Login page                     [MISSING]
+
+L3. Invite accept page             [MISSING]
+
+L4. Force password change page     [MISSING]
+
+L5. Dashboard (post-login)         [MISSING]
+
+L6. AuthProvider/useAuth hook      [MISSING]
+    TanStack Query provider        [MISSING]
+
+--- M. ENVIRONMENT CONFIGURATION ---
+
+M1. JWT_SECRET                      [MISSING]
+
+M2. SMTP host/user/pass/from       [MISSING]
+
+M3. Encryption key for tokens       [MISSING]
+
+--- N. TEST COVERAGE ---
+
+N1. Auth unit tests                 [MISSING]
+
+N2. Integration tests (Supertest)   [MISSING]
+
+N3. E2E tests (Playwright)         [MISSING]
+
+--- O. CONFLICTS WITH TARGET DESIGN ---
+
+O1. CURRENT User model has email   [CONFLICT]
+    as globally unique (@unique).  Target flow implies users may hold
+    Target doc says Users.email    accounts across organizations.
+    is unique (global).            Decision needed: is email unique
+                                   globally or per-organization?
+
+O2. CURRENT User model has no      [CONFLICT]
+    password_hash field.           Current code cannot store any
+    Target requires password_hash. password - everything needs to
+                                   be built from scratch.
+
+O3. CURRENT has no status enum.    [CONFLICT]
+    Target requires 6-state        Entire state machine needs
+    state machine.                 to be implemented.
+
+O4. CURRENT uses cuid() for IDs.  [PARTIAL]
+    Target doc doesn"t specify.    Acceptable - cuid is fine.
+
+O5. CURRENT apps/api imports       [CONFLICT]
+    @prisma/client directly via    Should use @pulseops/data-access
+    @pulseops/data-access/prisma.  barrel exports consistently.
+    Two UserRepository files exist
+    (one functional, one stub).
+
+SUMMARY TABLE:
+
+  Category        | Total Items | Match | Partial | Missing | Conflict
+  ----------------|-------------|-------|---------|---------|---------
+  A. Signup       |      6      |   0   |    0    |    6    |    0
+  B. Invite       |      4      |   0   |    0    |    4    |    0
+  C. Onboarding   |      5      |   0   |    0    |    5    |    0
+  D. Login        |      2      |   0   |    0    |    2    |    0
+  E. State Machine|      1      |   0   |    0    |    1    |    0
+  F. Security     |      4      |   0   |    0    |    4    |    0
+  G. API Routes   |      9      |   0   |    0    |    9    |    0
+  H. Data Model   |      6      |   0   |    0    |    5    |    1
+  I. Middleware    |      5      |   0   |    0    |    5    |    0
+  J. Password     |      4      |   0   |    0    |    4    |    0
+  K. Sessions     |      3      |   0   |    0    |    3    |    0
+  L. Frontend     |      6      |   0   |    0    |    6    |    0
+  M. Config       |      3      |   0   |    0    |    3    |    0
+  N. Testing      |      3      |   0   |    0    |    3    |    0
+  O. Conflicts    |      5      |   0   |    1    |    0    |    4
+  ----------------|-------------|-------|---------|---------|---------
+  TOTAL           |     66      |   0   |    1    |   60    |    5
+
+Result: 0 items fully match, 1 partially matches, 60 are missing entirely,
+         5 conflict with the target design.
+
+================================================================================
+SECTION 3: IMPLEMENTATION PLAN
+================================================================================
+
+This plan is ordered by dependency - later phases depend on earlier ones.
+
+PHASE 0 - FOUNDATION FIXES (prerequisite, ~2-3 days)
+=====================================================
+
+Objective: Clean the codebase so implementation can proceed without
+           fighting dead code, duplicates, or circular dependencies.
+
+Items:
+  [0.1] Fix circular dependency in libs/queues/src/lib/worker.ts
+        - Change import from "@pulseops/queues" to "./redis.js"
+        - Risk: Low. No downstream consumers yet.
+
+  [0.2] Resolve duplicate UserRepository
+        - Decision needed: keep the functional version
+          (libs/data-access/repositories/) or the stub version
+          (libs/data-access/src/repositories/).
+        - Recommended: Keep functional version, delete the stub.
+          Update barrel exports in libs/data-access/src/index.ts.
+        - Risk: Low. Neither version is used in production code.
+
+  [0.3] Remove dead code and stub libraries
+        - Remove libs/config, domain, shared, testing, ui (5 stub libs)
+        - Remove libs/feature (unused React component)
+        - Remove or replace Nx boilerplate pages (page.tsx, global.css)
+        - Remove commented-out code in all files
+        - Risk: Low. Version control preserves history.
+
+  [0.4] Install missing dependencies
+        - bcryptjs or @node-rs/argon2 (password hashing)
+        - nodemailer or resend (email sending)
+        - Optional: simple-oauth2 (for future GitHub OAuth)
+        - Risk: Low. Standard packages.
+
+  [0.5] Remove 13 unused packages from root package.json
+        - Keep only what"s needed for current implementation phase.
+        - Packages like @tanstack/react-query can remain if future
+          phases will use them, but they"re unused now.
+        - Risk: Low. Can reinstall later if needed.
+
+  [0.6] Add root-level dev scripts
+        - "dev", "build", "test", "lint", "typecheck" scripts
+          that delegate to Nx.
+        - Risk: None. Developer experience improvement.
+
+  [0.7] Register essential Fastify plugins
+        - @fastify/cors (with explicit origin whitelist)
+        - @fastify/helmet (security headers)
+        - @fastify/rate-limit (start with auth endpoints)
+        - Risk: Low. These are config-only changes.
+        - Risk: CORS misconfiguration could block frontend during dev.
+
+PHASE 1 - DATABASE SCHEMA (prerequisite for all auth logic, ~2-3 days)
+=======================================================================
+
+Objective: Expand Prisma schema from 1 model to ~8 models covering the
+           entire auth/invitation/tenant domain.
+
+Items:
+  [1.1] Add fields to User model
+        - password_hash: String
+        - status: UserStatus enum
+          (PENDING_INVITATION, INVITED, PASSWORD_CHANGED, ACTIVE,
+           SUSPENDED, DEACTIVATED)
+        - must_change_password: Boolean @default(true)
+        - email_verified_at: DateTime? (nullable)
+        - last_login_at: DateTime? (nullable)
+        - Remove @unique from email OR keep global unique -
+          DECISION NEEDED from you (see Open Questions below).
+
+  [1.2] Create Organization model
+        - id: String @id @default(cuid())
+        - name: String
+        - slug: String @unique
+        - ownerId: String (relation to User)
+        - status: OrgStatus enum (ACTIVE, SUSPENDED, CLOSED)
+        - createdAt, updatedAt: DateTime
+        - relations: User (owner), OrganizationMember[], Invitation[]
+
+  [1.3] Create OrganizationMember model
+        - id: String @id @default(cuid())
+        - organizationId: String (relation to Organization)
+        - userId: String (relation to User)
+        - roleId: String? (nullable, relation to Role - future)
+        - teamId: String? (nullable, relation to Team - future)
+        - status: MemberStatus enum
+          (INVITED, ACTIVE, SUSPENDED, DEACTIVATED)
+        - invitedBy: String? (relation to User who invited)
+        - joinedAt: DateTime?
+        - @unique([organizationId, userId]) - one membership per org
+        - relations: Organization, User, Role?, Team?
+
+  [1.4] Create Invitation model
+        - id: String @id @default(cuid())
+        - organizationId: String (relation to Organization)
+        - userId: String (relation to User)
+        - inviteToken: String @unique
+        - expiresAt: DateTime (now() + 72 hours)
+        - status: InvitationStatus enum
+          (PENDING, ACCEPTED, EXPIRED, REVOKED)
+        - acceptedAt: DateTime?
+        - createdBy: String (relation to User who created invite)
+        - relations: Organization, User (recipient), User (creator)
+
+  [1.5] Create Session model (for refresh tokens)
+        - id: String @id @default(cuid())
+        - userId: String (relation to User)
+        - refreshTokenHash: String
+        - expiresAt: DateTime
+        - createdAt: DateTime
+        - relations: User
+
+  [1.6] Create Role and Team models (scaffold - expand later)
+        - Role: id, organizationId, name, permissions (JSON)
+        - Team: id, organizationId, name, description
+        - Risk: These may change when guardrails/permissions are
+          implemented in later phases. Keep minimal for now.
+
+  [1.7] Create WorkspaceSettings model
+        - id: String @id @default(cuid())
+        - organizationId: String @unique (one per org)
+        - settings: Json (flexible key-value store)
+        - relations: Organization
+
+  [1.8] Run prisma migrate dev
+        - Generate migration SQL
+        - Risk: BREAKING CHANGE - existing User table gets new columns
+          with no defaults. If there were production data (there isn"t),
+          this would require careful migration.
+        - Risk: Fresh migration since there"s no production data can
+          reset from scratch if desired.
+
+  Risk summary for Phase 1:
+  - Schema changes are backward-incompatible by nature.
+  - Since there is no production data, the cleanest approach is to
+    delete the existing migration and create a single new initial
+    migration with all models.
+  - The migration_lock.toml must be consistent with PostgreSQL.
+  - Prisma generate is required after schema changes for the client
+    to pick up new models.
+
+PHASE 2 - BACKEND AUTH LOGIC (~1-2 weeks)
+===========================================
+
+Objective: Implement all authentication, invitation, and user management
+           API endpoints. This is the core engineering work.
+
+Items:
+  [2.1] Create password hashing utility
+        - File: apps/api/src/app/services/password.service.ts (new)
+        - Import bcryptjs or @node-rs/argon2
+        - hash(password): Promise<string>
+        - verify(password, hash): Promise<boolean>
+        - generateTempPassword(): string (16-20 chars, crypto.random)
+        - Risk: None significant. Standard pattern.
+
+  [2.2] Configure @fastify/jwt
+        - File: apps/api/src/app/plugins/jwt.ts (new)
+        - Register @fastify/jwt with secret from env var JWT_SECRET
+        - Configure sign options: expiresIn (15 min for access token)
+        - Add JWT_SECRET validation at startup (fail fast if missing)
+        - Risk: JWT_SECRET must be cryptographically strong and kept
+          secret. If exposed, anyone can forge tokens.
+
+  [2.3] Create auth routes
+        - File: apps/api/src/app/routes/auth.routes.ts (new)
+        - POST /auth/signup:
+            Input: orgName, orgSlug, name, email, password
+            Validation: Zod schema
+            Logic:
+              - Check email not already registered (if global unique)
+              - Hash password
+              - Transaction:
+                  create User (status=ACTIVE, must_change_password=false,
+                    email_verified_at=null)
+                  create Organization (owner=user, status=ACTIVE)
+                  create OrganizationMember (role=Admin, status=ACTIVE)
+                  create default Role records
+                  create default Team records
+                  create WorkspaceSettings
+              - Send verification email (async, don"t block response)
+              - Issue JWT, return user+org+token
+            Risk: Transaction must be atomic. If email send fails, user
+              is still created. Use background job for email.
+
+        - POST /auth/login:
+            Input: email, password
+            Validation: Zod schema
+            Sequential gate checks:
+              1. User exists by email? -> if no: 401
+              2. User status is ACTIVE? -> if SUSPENDED: 403
+                 if DEACTIVATED: 403
+                 if PENDING_INVITATION/INVITED: 403
+              3. Find active membership for user -> if none: 403
+              4. Organization status is ACTIVE? -> if not: 403
+              5. Membership status is ACTIVE? -> if not: 403
+              6. Verify password against hash? -> if no: 401
+              7. Update last_login_at
+              8. Issue JWT (sub=userId, orgId, role)
+              9. Create refresh token, set httpOnly cookie
+            Risk: Timing attacks - use constant-time comparison for
+              password verification (bcryptjs handles this).
+
+        - POST /auth/refresh:
+            Input: httpOnly cookie (refresh token)
+            Logic: Validate refresh token hash against Session table,
+              check expiry, issue new access token.
+            Risk: Refresh token rotation - issue new refresh token,
+              invalidate old one.
+
+        - POST /auth/logout:
+            Input: httpOnly cookie (refresh token)
+            Logic: Delete session row, clear cookie.
+            Risk: None significant.
+
+        - POST /auth/forgot-password (not in target doc - recommended):
+            Input: email
+            Logic: Generate reset token, email reset link.
+            Risk: Rate limit to prevent email bombing.
+
+        - POST /auth/reset-password (not in target doc - recommended):
+            Input: resetToken, newPassword
+            Logic: Validate token, update hash, clear must_change.
+
+  [2.4] Create invitation routes
+        - File: apps/api/src/app/routes/invite.routes.ts (new)
+        - POST /tenants/:orgId/invites:
+            Guard: Requires authenticated user with Admin role
+            Input: name, email, roleId, teamId (optional)
+            Validation: Zod schema
+            Logic:
+              - Generate temp password (16-20 chars, crypto.random)
+              - Hash temp password
+              - Transaction:
+                  create User (status=PENDING_INVITATION,
+                    must_change_password=true,
+                    password_hash=hashedTempPassword)
+                  create OrganizationMember (status=INVITED)
+                  create Invitation (token=crypto.randomUUID(),
+                    expiresAt=now()+72h, status=PENDING)
+              - Send invitation email (contains temp password)
+            Risk: If email fails, user is created but can"t onboard.
+              Recommend: create invitation first, only create User when
+              invitation is accepted? Or rollback transaction if email
+              fails? Recommend: accept email may fail - create an
+              explicit "resend invite" endpoint.
+
+        - POST /invites/:token/accept:
+            Input: inviteToken
+            Logic:
+              - Find invitation by token
+              - Check not expired (expiresAt > now())
+              - Check status is PENDING
+              - Mark invitation as ACCEPTED, acceptedAt = now()
+              - Return success
+            Risk: Race condition on token acceptance - use
+              Prisma. with row lock.
+
+  [2.5] Create password change route (for first-login forced change)
+        - POST /auth/change-password:
+            Guard: Requires authenticated user (valid JWT)
+            Input: currentPassword, newPassword
+            Validation: Zod schema (min length, complexity)
+            Logic:
+              - Verify current password against stored hash
+              - Hash new password
+              - Update User: password_hash = newHash,
+                must_change_password = false,
+                status = ACTIVE (if currently PASSWORD_CHANGED)
+              - Update Membership: status = ACTIVE
+              - Re-issue JWT
+            Risk: None significant.
+
+  [2.6] Create auth middleware (guards)
+        - File: apps/api/src/app/plugins/auth.middleware.ts (new)
+        - authenticate:
+            - Verify JWT from Authorization header
+            - Decode sub, orgId, role
+            - Set request.user = { id, email, orgId, role }
+            - Return 401 on invalid/missing token
+        - requireRole(...roles):
+            - Check request.user.role is in allowed roles
+            - Return 403 on mismatch
+        - requireActiveOrg:
+            - Check org status from JWT or DB lookup
+            - Return 403 if org is not ACTIVE
+        - requireActiveMembership:
+            - Check membership status from DB
+            - Return 403 if membership is not ACTIVE
+        - Risk: Over-fetching on every request - cache org/membership
+          status in JWT to avoid DB lookup on every API call.
+
+  [2.7] Create TypeScript type augmentations for Fastify
+        - Update apps/api/src/app/types/fastify.d.ts:
+            interface FastifyRequest { user: AuthUser }
+            interface AuthUser { id, email, orgId, role }
+        - Risk: None.
+
+  [2.8] Create auth utility decorators/hooks
+        - @Roles("admin", "tech_lead") decorator
+        - @CurrentOrg() parameter decorator
+        - @CurrentUser() parameter decorator
+        - These can be Fastify hooks or decorator wrappers.
+
+  [2.9] Add JWT_SECRET validation at server startup
+        - In main.ts or app.ts, check process.env.JWT_SECRET exists
+        - Fail with clear error message if missing
+        - Risk: None.
+
+PHASE 3 - EMAIL SYSTEM (~3-5 days)
+====================================
+
+Objective: Implement email sending for verification, invitation, and
+           password reset flows.
+
+Items:
+  [3.1] Create email service
+        - File: apps/api/src/app/services/email.service.ts (new)
+        - Use nodemailer or Resend API
+        - Template rendering (simple string templates or Handlebars)
+        - sendVerificationEmail(to, userName, verifyLink)
+        - sendInvitationEmail(to, orgName, tempPassword, inviteLink)
+        - sendPasswordResetEmail(to, resetLink)
+        - sendWelcomeEmail(to, userName)
+        - Risk: Email deliverability (SPF, DKIM, DMARC). Use a
+          transactional email service (Resend, SendGrid, AWS SES)
+          rather than raw SMTP for production.
+
+  [3.2] Create email configuration
+        - Add to .env.example: SMTP_HOST, SMTP_PORT, SMTP_USER,
+          SMTP_PASS, EMAIL_FROM
+        - Or use provider-specific: RESEND_API_KEY
+        - Validate at startup
+
+  [3.3] Create email worker (optional - for async sending)
+        - Could use BullMQ to queue emails so auth responses are fast.
+        - Adds complexity. For MVP, synchronous sending with try/catch
+          may be acceptable if a resend endpoint exists.
+        - Risk: Email sending failure should not block user creation.
+          After DB transaction commits, attempt email. If it fails,
+          user can still log in (for signup) or admin can resend
+          (for invites). Log the failure and move on.
+
+PHASE 4 - FRONTEND AUTH PAGES (~1 week)
+=========================================
+
+Objective: Build the signup, login, invite-accept, and password-change
+           user interfaces.
+
+Items:
+  [4.1] Set up TanStack Query provider
+        - Wrap root layout with QueryClientProvider
+        - Configure default stale time (30s), retry policy
+
+  [4.2] Create AuthProvider and useAuth hook
+        - React Context with: user, org, isAuthenticated, isLoading
+        - login(email, password) -> sets user state + stores token
+        - logout() -> clears state + token
+        - Uses httpOnly cookie for refresh, localStorage for access
+          token (or memory-only for XSS safety)
+        - On mount: try to refresh token, if fails -> redirect to login
+        - Risk: Token storage strategy - localStorage is XSS-vulnerable.
+          httpOnly cookie + in-memory token is more secure but more
+          complex. For MVP, httpOnly cookie for both is simplest.
+
+  [4.3] Create Create Workspace page
+        - Route: /signup
+        - Form: orgName, slug, name, email, password, confirmPassword
+        - Validation: client-side (Zod with react-hook-form)
+        - Submit -> POST /auth/signup -> redirect to dashboard
+        - Loading state, error state, success state
+
+  [4.4] Create Login page
+        - Route: /login
+        - Form: email, password
+        - Submit -> POST /auth/login -> on success: check
+          must_change_password -> redirect to change-password page
+          if true, or dashboard if false
+        - Error states: "Invalid credentials", "Account suspended",
+          "Organization inactive", "Please accept invitation first"
+        - Link to "Forgot password" (future)
+
+  [4.5] Create Force Password Change page
+        - Route: /auth/change-password
+        - Guard: Must be authenticated and must_change_password=true
+        - Form: currentPassword, newPassword, confirmPassword
+        - Submit -> POST /auth/change-password -> redirect to dashboard
+        - Note: This page should NOT have navigation to other pages
+          (user must change password before accessing the app)
+
+  [4.6] Create Invite Accept page
+        - Route: /invite/:token
+        - On mount: call POST /invites/:token/accept
+        - If valid: redirect to /login with email pre-filled (readonly)
+        - If expired: show "Invitation expired" with "Request new invite"
+          button
+        - If already accepted: redirect to /login with message
+        - Loading state, error state
+
+  [4.7] Create Protected Route wrapper
+        - Component that checks isAuthenticated from AuthProvider
+        - Redirects to /login if not authenticated
+        - Shows loading skeleton while auth state is resolving
+        - Optional: role-based gate (check user.role against allowed)
+
+  [4.8] Create basic Dashboard page (placeholder)
+        - Route: /dashboard (protected)
+        - After auth, this is the landing page
+        - For now: show "Welcome, {name}" and organization info
+        - Future: engineering health metrics
+
+  [4.9] Update root layout
+        - Add font loading (Inter or system font)
+        - Add QueryClientProvider
+        - Add AuthProvider
+        - Add metadata (title, description) for production
+        - Remove Nx boilerplate styles
+
+  [4.10] Remove Nx boilerplate page
+        - Replace page.tsx with redirect to /dashboard (if authenticated)
+          or /login (if not)
+        - Remove page.module.css
+        - Remove global.css Nx boilerplate, replace with minimal styles
+
+PHASE 5 - TESTING (~1 week)
+=============================
+
+Objective: Ensure the auth system is reliable and secure.
+
+Items:
+  [5.1] Unit tests for password service
+        - hash/verify roundtrip
+        - generateTempPassword length and character set
+        - generateTempPassword uniqueness (statistical)
+
+  [5.2] Unit tests for auth middleware
+        - authenticate: valid token, expired token, missing token
+        - requireRole: allowed role, disallowed role, missing role
+        - requireActiveOrg: active org, suspended org
+        - requireActiveMembership: active membership, invited
+        - Gate check order: should short-circuit on first failure
+
+  [5.3] Integration tests for auth routes (Supertest + test DB)
+        - POST /auth/signup: creates user+org+membership, returns JWT
+        - POST /auth/signup: duplicate email returns 409
+        - POST /auth/login: valid credentials returns JWT
+        - POST /auth/login: wrong password returns 401
+        - POST /auth/login: suspended org returns 403
+        - POST /auth/login: invited but not accepted returns 403
+        - POST /auth/login: deactivated user returns 403
+        - POST /auth/refresh: valid refresh returns new access token
+        - POST /auth/logout: invalidates session
+        - POST /tenants/:id/invites: admin creates invite
+        - POST /tenants/:id/invites: non-admin returns 403
+        - POST /invites/:token/accept: valid token succeeds
+        - POST /invites/:token/accept: expired token returns 410
+        - POST /auth/change-password: valid change succeeds
+        - POST /auth/change-password: wrong current password fails
+        - Tenant isolation: user from org A cannot access org B data
+
+  [5.4] E2E tests (Playwright)
+        - Full flow: create workspace -> login -> dashboard visible
+        - Invite flow: admin invites -> invitee accepts -> login ->
+          password change -> dashboard visible
+        - Login gate checks: suspended org, deactivated user, etc.
+
+  [5.5] Security tests
+        - JWT tampering: modified token should be rejected
+        - SQL injection: malicious inputs should be sanitized
+        - XSS: cross-site scripting attempts should be blocked
+        - Rate limiting: repeated auth failures should be throttled
+
+PHASE 6 - HARDENING & POLISH (~3-5 days)
+==========================================
+
+Objective: Address security, UX, and operational concerns.
+
+Items:
+  [6.1] Rate limiting for auth endpoints
+        - 5 login attempts per IP per minute
+        - 3 invite attempts per admin per minute
+        - 2 password reset attempts per email per hour
+        - Implement using @fastify/rate-limit
+
+  [6.2] Input validation (Zod)
+        - Email: valid format, max length
+        - Password: min 8 chars, complexity requirements
+        - Org name/slug: alphanumeric, length limits
+        - All API inputs validated with Zod schemas
+
+  [6.3] Audit logging
+        - Log: signup, login, invite create, invite accept,
+          password change, role change, org status change
+        - Store in audit_logs table (append-only)
+        - Include: actor, action, entity, timestamp, IP, user-agent
+
+  [6.4] Invitation resend flow
+        - POST /tenants/:orgId/invites/:inviteId/resend
+        - Creates new token, updates expiry, re-sends email
+        - Rate limited: max 3 resends per invite
+
+  [6.5] Forgot password flow (for ACTIVE users)
+        - POST /auth/forgot-password: send reset email
+        - POST /auth/reset-password: validate token, update hash
+        - Token expires in 1 hour
+        - Not covered in target doc but needed for production
+
+  [6.6] Error response standardization
+        - All errors return consistent format:
+          { error: string, code: string, details?: any }
+        - HTTP status codes follow REST conventions
+        - No stack traces in production responses
+
+  [6.7] CORS hardening
+        - Explicit origin whitelist for production
+        - Credentials: true (for cookies)
+        - Methods: GET, POST, PATCH, DELETE
+        - Headers: Content-Type, Authorization
+
+  [6.8] Helmet configuration
+        - Content-Security-Policy
+        - X-Content-Type-Options: nosniff
+        - X-Frame-Options: DENY
+        - Strict-Transport-Security: max-age=31536000
+
+================================================================================
+OPEN QUESTIONS AND DECISIONS NEEDED
+================================================================================
+
+Before implementation can begin, the following decisions are needed:
+
+Q1. EMAIL UNIQUENESS
+    Target doc says Users.email is globally unique. But can a person
+    hold accounts in TWO different organizations under the same email?
+    Decision needed:
+    a) Global unique: one email = one user, belongs to one org at a
+       time. Simpler but less flexible.
+    b) Per-org unique: email is scoped to organization via composite
+       unique (org_id, email). More flexible but user management
+       becomes more complex (same email, different orgs = different
+       users).
+
+Q2. INVITATION EXPIRY HANDLING
+    What happens when an invitation expires (72 hours)?
+    a) Admin can resend (new token, new expiry)
+    b) Old user record (PENDING_INVITATION) is cleaned up
+    c) Can the old invitation token be reused?
+    d) Is there a maximum number of resends?
+
+Q3. SUSPENDED / DEACTIVATED TRIGGERS
+    What causes a user/org to enter SUSPENDED or DEACTIVATED state?
+    a) Manual admin action only (MVP)
+    b) Billing failure (future)
+    c) Inactivity timeout (future)
+    d) Can these states be reversed? (Reactivate?)
+
+Q4. FORGOT PASSWORD FLOW
+    Is a forgot-password flow in scope for MVP, or is it deferred?
+    Target doc doesn"t cover it, but it"s standard for production apps.
+
+Q5. ROLE AUTHORIZATION ON INVITE
+    When an Admin invites a user, can they assign ANY role (including
+    Admin/Owner)? Or is creating another Admin restricted to the
+    existing Owner only? Decision needed on the role hierarchy.
+
+Q6. RATE LIMITING STRATEGY
+    What rate limits should apply to auth endpoints in MVP?
+    Recommended defaults:
+    - Login: 5 attempts/min/IP
+    - Signup: 3 attempts/min/IP
+    - Invite: 10 attempts/min/org
+    - Password reset: 2 attempts/hour/email
+
+Q7. JWT STORAGE STRATEGY (Frontend)
+    How should the JWT be stored in the browser?
+    a) httpOnly cookie (most secure, prevents XSS access)
+    b) localStorage (simpler, vulnerable to XSS)
+    c) In-memory only (most secure, but lost on refresh)
+
+Q8. EXISTING USER TABLE MIGRATION
+    Since the current User table has only id, email, name, createdAt:
+    a) Delete the existing migration and create one fresh migration
+       with all auth models (cleanest, no production data)
+    b) Create a new migration that adds columns + new tables
+    Recommended: Option (a) since there is no production data.
+
+Q9. EMAIL PROVIDER
+    Which email provider should be configured for MVP?
+    Options: Resend (modern, developer-friendly), SendGrid (proven),
+    AWS SES (cost-effective), nodemailer + SMTP (self-hosted).
+
+================================================================================
+DEPENDENCY GRAPH (Implementation Order)
+================================================================================
+
+Phase 0 (Cleanup)
+  |--- 0.1 Fix circular dependency
+  |--- 0.2 Resolve duplicate repo
+  |--- 0.3 Remove dead code
+  |--- 0.4 Install missing deps
+  |--- 0.5 Remove unused deps
+  |--- 0.6 Add dev scripts
+  |--- 0.7 Register Fastify plugins
+  |
+  v
+Phase 1 (Schema)
+  |--- 1.1-1.7 All model changes
+  |--- 1.8 Run migration
+  |
+  v
+Phase 2 (Backend)
+  |--- 2.1 Password service
+  |--- 2.2 JWT plugin
+  |--- 2.3 Auth routes (depends on 2.1, 2.2)
+  |--- 2.4 Invite routes (depends on 2.3)
+  |--- 2.5 Password change route (depends on 2.3)
+  |--- 2.6 Auth middleware
+  |--- 2.7 TypeScript types
+  |--- 2.8 Decorators
+  |--- 2.9 JWT validation at startup
+  |
+  v
+Phase 3 (Email)
+  |--- 3.1 Email service
+  |--- 3.2 Email config
+  |--- 3.3 Email worker (optional)
+  |
+  v
+Phase 4 (Frontend)
+  |--- 4.1 TanStack Query provider
+  |--- 4.2 AuthProvider + useAuth
+  |--- 4.3-4.10 All pages
+  |
+  v
+Phase 5 (Testing)
+  |--- 5.1-5.5 All test types
+  |
+  v
+Phase 6 (Hardening)
+  |--- 6.1-6.8 All hardening items
+
+================================================================================
+END OF DOCUMENT
+================================================================================

@@ -26,11 +26,6 @@ bootstrap().catch(async (error) => {
   process.exit(1);
 });
 
-console.log(process.env.REDIS_URL);
-
-
-
-
 new Worker(
   'test-queue',
   async (job) => {

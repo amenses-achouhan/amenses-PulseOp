@@ -1,0 +1,129 @@
+PROMPT: Implement PulseOps Auth & Invitation Flow — Deep Analysis + Plan + Todos
+
+CONTEXT:
+The current PulseOps codebase (org/) is a scaffold/pre-alpha state. It has a
+working monorepo (Nx + pnpm), Docker Compose (Postgres, Redis, API, worker,
+web), a Fastify API skeleton, and a Next.js frontend skeleton — but almost
+none of the actual product auth/invite logic exists yet. The Prisma schema
+only has a bare User model (id, email, name, createdAt). There is no
+password field, no tenant/organization model, no invite model, no session
+model, no JWT wiring, no RBAC, and no auth/invite routes or pages.
+
+We need to implement authentication and the team-invitation flow exactly as
+described below. This is the target design — treat it as the source of truth.
+
+============================================================
+TARGET FLOW — Authentication & Invitation
+============================================================
+
+1. WORKSPACE CREATION (Owner signup)
+   Landing Page -> Create Workspace form (Organization Name, Workspace Slug,
+   Business Email, Password, optional Phone) -> validate request -> BEGIN
+   DB TRANSACTION: create Owner User, create Organization, create Owner
+   Membership, create Default Roles, create Default Teams, create Workspace
+   Settings -> COMMIT -> send verification email -> owner verifies email ->
+   Owner Dashboard.
+
+2. INVITE TEAM FLOW
+   Owner/Admin -> Members module -> Invite Member -> fill form (Full Name,
+   Business Email, Role, Team) -> validate -> BEGIN DB TRANSACTION: create
+   User with status = PENDING_INVITATION, generate a random secure temporary
+   password (16-20 chars), hash it, store only the hash, create Organization
+   Membership with status = INVITED, create Invitation record (token,
+   expires_at = +72h), set must_change_password = true -> COMMIT -> send
+   invitation email containing the temporary password and an "Accept
+   Invitation" link. The inviting admin must never see or know the real
+   temporary password in plaintext anywhere except the one-time email.
+
+3. MEMBER ONBOARDING
+   Employee receives invitation email -> clicks Accept Invitation -> token
+   validated -> login screen (email pre-filled/readonly, temp password field)
+   -> authenticate -> check must_change_password: if true, force a
+   change-password step -> update password hash -> set
+   must_change_password = false, User status = ACTIVE, Membership status =
+   ACTIVE -> issue JWT -> redirect to Dashboard. If false, go straight to
+   Dashboard.
+
+4. STANDARD LOGIN (post first login)
+   Email + Password -> sequential gate checks, each must pass before the
+   next: user exists -> organization is active -> membership is active ->
+   account status is ACTIVE -> issue JWT -> Dashboard. Any failed gate
+   returns a clear error and no token is issued.
+
+5. USER STATE MACHINE
+   PENDING_INVITATION -> INVITED (invitation email sent) -> PASSWORD_CHANGED
+   (first login + forced password change) -> ACTIVE -> branches to
+   SUSPENDED or DEACTIVATED (manual admin action only for this MVP).
+
+6. SECURITY MODEL
+   Passwords are never stored or logged in plaintext beyond the one-time
+   invitation email — only argon2id (or equivalent strong) hashes are
+   persisted. The admin who creates an invite never has access to the
+   generated temporary password value after it's emailed. JWT access
+   tokens are short-lived; refresh tokens are longer-lived; both are
+   delivered via httpOnly cookies (not localStorage).
+
+7. DATA MODEL (minimum required fields)
+   - Organization: id, name, slug, owner_id, status
+   - User: id, name, email, password_hash, status, must_change_password,
+     email_verified_at, last_login_at
+   - OrganizationMember: id, organization_id, user_id, role_id, team_id,
+     status, invited_by, joined_at
+   - Invitation: id, organization_id, user_id, invite_token, expires_at,
+     status, accepted_at, created_by
+   - Email uniqueness is scoped PER-ORGANIZATION (the same email address
+     may hold separate accounts in different organizations — do not make
+     email globally unique across the whole Users table).
+   - Session model for refresh-token tracking (needed for logout/rotation).
+
+8. ADDITIONAL MVP REQUIREMENTS
+   - Forgot-password flow for already-ACTIVE users (separate from the
+     temp-password onboarding flow), with a short-lived reset token (~1hr).
+   - Invitation resend capability (new token + new expiry; cap total
+     resends, e.g. max 3).
+   - Role authorization on invite creation: only an Owner may invite
+     another Owner/Admin; Admins may invite lower-privilege roles only.
+   - Rate limiting on auth-sensitive endpoints (login, signup, invite,
+     password-reset) to prevent brute force / abuse.
+   - Email delivery via Resend.
+
+============================================================
+YOUR TASK
+============================================================
+Do NOT write or change any code yet. This pass is analysis and planning only.
+
+1. Deeply analyze the CURRENT codebase (org/) end to end — the Prisma
+   schema, every API route and plugin, the data-access/repository layer,
+   the worker/queue setup, the frontend app structure, environment config,
+   and CI — to build an accurate picture of what exists today versus what
+   is stubbed, broken, dead, or missing.
+
+2. Compare the current codebase against the target flow above, item by
+   item, and classify each piece as: already matches / partially
+   implemented / missing entirely / conflicts with target design. Call out
+   any specific code that actively contradicts the target (e.g., a
+   globally-unique email constraint, plaintext password handling, missing
+   transaction boundaries, public/unauthenticated routes that should be
+   protected).
+
+3. Produce a clear, ordered implementation plan broken into small,
+   independently completable phases/tasks (schema first, then backend
+   auth/invite logic, then email service, then frontend, then tests, then
+   hardening). For each task specify: what changes, which files/modules
+   are affected, why it's needed (which part of the target flow it
+   satisfies), risks or breaking changes, and its dependencies on earlier
+   tasks.
+
+4. Turn that plan into an explicit TODO list (use your todo/task-tracking
+   capability if available) so the work can be executed one task at a time
+   and progress can be tracked. Each todo should be small enough to
+   complete and verify independently (e.g., "add Organization + User
+   password fields to schema" rather than "build auth system").
+
+5. Flag any remaining open questions or decisions you need from me before
+   a given task can start.
+
+OUTPUT: Present (1) the current-state analysis, (2) the gap comparison,
+(3) the phased implementation plan, and (4) the resulting todo list, in
+that order. Keep it structured and skip generic filler — this is a
+working planning document, not a summary for a stakeholder deck.

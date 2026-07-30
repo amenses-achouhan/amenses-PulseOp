@@ -1,20 +1,29 @@
 import { prisma } from '../../prisma/index.js';
 
-/**
- * UserRepository scaffold.
- * Methods are stubbed — implement business logic in a future task.
- */
 export class UserRepository {
-  async findById(_id: string): Promise<never> {
-    void prisma; // dependency declared — inject logic here
-    throw new Error('Not Implemented: UserRepository.findById');
+  findById(id: string) {
+    return prisma.user.findUnique({
+      where: { id },
+    });
   }
 
-  async findByEmail(_email: string): Promise<never> {
-    throw new Error('Not Implemented: UserRepository.findByEmail');
+  findByEmailInOrganization(organizationId: string, email: string) {
+    return prisma.user.findUnique({
+      where: {
+        organizationId_email: {
+          organizationId,
+          email,
+        },
+      },
+    });
   }
 
-  async create(_data: { email: string; name?: string }): Promise<never> {
-    throw new Error('Not Implemented: UserRepository.create');
+  create(data: {
+    organizationId: string;
+    email: string;
+    passwordHash: string;
+    name?: string | null;
+  }) {
+    return prisma.user.create({ data });
   }
 }

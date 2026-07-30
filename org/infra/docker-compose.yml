@@ -48,6 +48,11 @@ services:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/pulseops
       - REDIS_URL=redis://redis:6379
+      - FRONTEND_URL=http://localhost:3001
+      - JWT_SECRET=replace-with-at-least-32-random-characters
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - EMAIL_FROM=${EMAIL_FROM:-PulseOps <onboarding@example.com>}
+      - COOKIE_SECURE=false
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,6 +78,8 @@ services:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/pulseops
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=replace-with-at-least-32-random-characters
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

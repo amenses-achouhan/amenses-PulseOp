@@ -1,0 +1,1885 @@
+================================================================================
+PROJECT OVERVIEW
+================
+
+PROJECT NAME: PulseOps
+
+TYPE: Multi-tenant SaaS Platform for Engineering Health Analytics
+
+INTENDED BUSINESS PURPOSE:
+PulseOps is designed to be a SaaS platform that connects to an organization's
+GitHub repositories, ingests pull request and review data via webhooks, and
+provides engineering health metrics (throughput, review latency, PR size
+distribution, risk flags) through a dashboard. It also offers AI-generated
+PR summaries and weekly engineering digests. The platform is intended to help
+engineering managers, tech leads, and developers monitor and improve their
+development workflows.
+
+INTENDED USERS:
+- Engineering Managers (monitor throughput, latency, trends)
+- Tech Leads (review PR risk flags, guardrails)
+- Developers (view their PR summaries)
+- Project Managers (weekly digests)
+
+CURRENT IMPLEMENTATION STATUS:
+The project is in an EARLY SCAFFOLD stage. The monorepo structure has been
+established with Nx, pnpm workspaces, and three application targets (API,
+Web, Worker). However, virtually no business logic has been implemented.
+
+STATUS BREAKDOWN:
+- Monorepo structure: COMPLETE (Nx + pnpm workspace)
+- Infrastructure (Docker): COMPLETE (Postgres, Redis, API, Worker, Web)
+- Prisma schema: 5% COMPLETE (only User model with 3 fields exists)
+- API server: 10% COMPLETE (only health, root, and test queue routes)
+- Web frontend: 5% COMPLETE (default Nx welcome page only)
+- Worker: 10% COMPLETE (Prisma connection test + test queue worker)
+- Business logic: 0% COMPLETE
+- Authentication: 0% COMPLETE (packages installed, no implementation)
+- Dashboard: 0% COMPLETE
+- GitHub integration: 0% COMPLETE
+- AI summaries: 0% COMPLETE
+- Guardrails: 0% COMPLETE
+- Testing (E2E, integration): 0% COMPLETE
+- CI/CD: 0% COMPLETE
+
+MATURITY LEVEL: PRE-ALPHA (scaffold/skeleton phase)
+
+BUSINESS WORKFLOW (INTENDED - NOT IMPLEMENTED):
+1. Organization signs up (tenant creation)
+2. Admin invites team members with roles (RBAC)
+3. Team connects GitHub OAuth
+4. System receives webhooks for pull_request, pull_request_review, push
+5. Worker ingests and normalizes event data
+6. Metrics aggregation worker computes snapshots
+7. Dashboard displays engineering health metrics
+8. AI generates PR summaries and weekly digests
+9. Guardrail recommendations are displayed
+
+MISSING BUSINESS REQUIREMENTS (IDENTIFIED):
+- No tenant management
+- No user authentication/login
+- No RBAC or authorization
+- No GitHub OAuth integration
+- No webhook ingestion
+- No metrics computation
+- No dashboard UI
+- No AI summary generation
+- No guardrail recommendations
+- No billing/subscription (deferred but not scaffolded)
+- No audit logging
+- No multi-tenant data isolation enforcement
+
+The sprint planning document (Docs/sprint-planning.md) describes an ambitious
+14-day plan to deliver a production-ready MVP with a 4-person team. The
+current codebase represents approximately Days 0-1 of that plan (monorepo
+scaffold, Docker Compose, initial Prisma schema).
+
+================================================================================
+PROJECT GOALS
+=============
+
+CURRENT VISION (per sprint planning doc):
+Deliver a working multi-tenant SaaS platform where:
+- A team can sign up, invite teammates with roles
+- Connect GitHub and ingest real PR/review data via webhooks
+- Surface engineering health metrics on a dashboard (500ms p95 for <10k PRs)
+- Generate AI-assisted PR and weekly summaries
+- Prove tenant isolation with automated tests
+
+FUTURE VISION (inferred from sprint planning):
+- Phase 2: CI/CD pipeline integration (build status, deploy tracking)
+- Phase 3: Incident tracking, incident-to-deploy timelines
+- Phase 4: GitLab/Bitbucket/Jira/Linear integrations
+- Phase 4 Enterprise: SSO, audit-log UI, per-tenant dedicated queues
+- Phase 4 Enterprise: Billing and subscription management
+- Mobile app / native clients (mentioned as out of scope)
+- Real-time collaborative features
+- Per-project custom guardrail policies
+
+SCALABILITY GOALS:
+- Multi-tenant with strict data isolation
+- Dashboard queries <500ms p95 for tenants with up to 10k PRs
+- Precomputed metrics_snapshot to avoid live aggregation
+- Redis caching layer with tenant-prefixed keys
+- BullMQ queue-based async processing for webhooks and AI
+- Database designed for horizontal scaling (cuid IDs, proper indexing)
+
+POSSIBLE ROADMAP (per sprint planning):
+E1: Monorepo foundation + CI skeleton
+E2: Tenant & identity management
+E3: Authentication + RBAC
+E4: GitHub integration
+E5: Webhook ingestion
+E6: Engineering health dashboard
+E7: AI-assisted summaries
+E8: Guardrails
+E9: Security & isolation hardening
+E10: Testing, CI/CD & deployment
+
+================================================================================
+CURRENT PROJECT STRUCTURE
+=========================
+
+PulseOp/
+  org/
+    README.md                                           -- Project readme
+    package.json                                        -- Root workspace package.json (pnpm workspace root)
+    pnpm-workspace.yaml                                 -- Workspace definition
+    nx.json                                             -- Nx monorepo configuration
+    tsconfig.base.json                                  -- Shared TypeScript configuration
+    tsconfig.json                                       -- Root tsconfig
+    .env.example                                        -- Environment variable template
+    eslint.config.mjs                                   -- Root ESLint config
+    .prettierrc / .prettierignore                       -- Prettier config
+    jest.config.ts / jest.preset.js                     -- Jest test configuration
+    prisma/
+      schema.prisma                                     -- Database schema (only User model)
+      migrations/                                       -- Prisma migrations directory
+        20260715074634_init/
+          migration.sql                                 -- Initial migration (creates User table)
+    apps/
+      api/                                              -- Fastify API server
+        Dockerfile.api                                  -- Docker build for API
+        package.json                                    -- @org/api package
+        tsconfig.app.json / tsconfig.spec.json          -- TypeScript configs
+        src/
+          main.ts                                       -- Entry point: boots Fastify server
+          assets/                                       -- Static assets (empty)
+          app/
+            app.ts                                      -- Fastify app plugin (auto-loads routes/plugins)
+            app.spec.ts                                 -- Test file
+            plugins/
+              prisma.ts                                 -- Registers Prisma client as Fastify plugin
+              sensible.ts                               -- Registers @fastify/sensible for error handling
+            routes/
+              health.ts                                 -- GET /health (DB connectivity check)
+              root.ts                                   -- GET / (root info endpoint)
+              test.ts                                   -- GET /queue/test (test queue enqueue)
+            services/
+              user.service.ts                           -- Commented out stub (empty)
+            types/
+              fastify.d.ts                              -- Type augmentation for FastifyInstance (prisma)
+      web/                                              -- Next.js web application
+        Dockerfile.web                                  -- Docker build for Web
+        package.json                                    -- @org/web package
+        next.config.js / next-env.d.ts                  -- Next.js config
+        app/
+          layout.tsx                                    -- Root layout (Nx boilerplate)
+          page.tsx                                      -- Root page (Nx welcome page)
+          page.module.css                               -- Styles for root page (empty)
+          global.css                                    -- Global styles (Nx boilerplate)
+          api/
+            hello/
+              route.ts                                  -- GET /api/hello (returns "Hello, from API!")
+        public/                                         -- Public assets (favicon.ico)
+        specs/                                          -- Test specs
+      worker/                                           -- Background worker service
+        Dockerfile.worker                               -- Docker build for Worker
+        package.json                                    -- @org/worker package
+        src/
+          main.ts                                       -- Entry point: Prisma connection + BullMQ worker
+          assets/                                       -- Static assets (empty)
+    Docs/
+      sprint-planning.md                                -- Detailed sprint plan (14-day MVP)
+    infra/
+      docker-compose.yml                                -- Docker Compose (Postgres, Redis, API, Worker, Web)
+      docker-compose.prod.yml                           -- Production compose (not reviewed in detail)
+      .env.docker                                       -- Docker environment variables
+      .env.production                                   -- Production env vars (not reviewed)
+    libs/
+      config/                                           -- Shared configuration library (stub - returns 'config')
+      data-access/                                      -- Data access layer (Prisma client + repos)
+        prisma/
+          client.ts                                     -- Singleton Prisma client
+          index.ts                                      -- Exports prisma + PrismaClient type
+        repositories/
+          user.repository.ts                            -- UserRepository with findAll() and create()
+        src/
+          repositories/
+            user.repository.ts                          -- STUB version (throws Not Implemented)
+          lib/
+            data-access.ts                              -- Stub function
+      domain/                                           -- Domain library (stub - returns 'domain')
+      feature/                                          -- Feature library (React component stub)
+        src/lib/
+          feature.tsx                                   -- OrgFeature React component (Nx boilerplate)
+      logger/                                           -- Logger library (commented out - empty)
+      queues/                                           -- BullMQ queue library
+        src/lib/
+          redis.ts                                      -- IORedis connections (producer + worker)
+          test.queue.ts                                 -- testQueue definition (BullMQ Queue)
+          worker.ts                                     -- Test worker (logs job data)
+      redis/                                            -- Redis library (empty - only comments)
+      shared/                                           -- Shared utilities library (stub - returns 'shared')
+      src/                                              -- Root libs entry (stub - returns 'libs')
+      testing/                                          -- Testing utilities library (stub - returns 'testing')
+      ui/                                               -- UI component library (stub - returns 'ui')
+
+PURPOSE OF EACH FOLDER:
+- apps/: Application runnables (API server, Web frontend, Background worker)
+- libs/: Shared libraries used across applications
+- prisma/: Database schema and migrations
+- infra/: Docker and infrastructure configuration
+- Docs/: Project documentation
+
+================================================================================
+TECH STACK ANALYSIS
+===================
+
+1. Nx (23.0.1) - Monorepo build system
+   WHY: Polyrepo management, caching, dependency graph, parallel builds
+   ADVANTAGES: Industry standard, excellent TypeScript support, task orchestration
+   DISADVANTAGES: Learning curve, configuration overhead for small teams
+   IMPLEMENTATION QUALITY: Properly configured with plugins for Next.js, ESLint, Jest, Vite
+   ALTERNATIVES: Turborepo, Lerna, Rush, pnpm workspaces alone
+
+2. pnpm (10.x) - Package manager
+   WHY: Faster than npm, disk-efficient, strict dependency isolation
+   ADVANTAGES: Workspace support, content-addressable storage
+   DISADVANTAGES: Compatibility issues with some packages
+   IMPLEMENTATION QUALITY: Properly configured with workspace protocol
+
+3. Next.js (16.1.6) - React framework (Web app)
+   WHY: Server-side rendering, App Router, API routes, React Server Components
+   ADVANTAGES: Full-stack React, excellent DX, strong community
+   DISADVANTAGES: Overkill for a dashboard-focused app; bundle size
+   IMPLEMENTATION QUALITY: Default scaffold only, no custom configuration
+   ALTERNATIVES: Remix, Vite + React Router, Astro
+
+4. Fastify (5.2.1) - Node.js web framework (API)
+   WHY: High performance, plugin architecture, schema-based validation
+   ADVANTAGES: Fastest Node.js framework, excellent plugin ecosystem, TypeScript support
+   DISADVANTAGES: Smaller community than Express; different mental model
+   IMPLEMENTATION QUALITY: Properly structured with plugins and auto-loading
+   ALTERNATIVES: Express, Hono, Koa, NestJS
+
+5. React (19.x) - UI library
+   WHY: Component-based, large ecosystem, Next.js requirement
+   ADVANTAGES: Massive ecosystem, strong typing with TypeScript
+   DISADVANTAGES: Bundle size, constant API changes
+   IMPLEMENTATION QUALITY: Not yet used for any business logic
+
+6. TypeScript (5.9.3) - Type system
+   WHY: Type safety, better DX, industry standard
+   ADVANTAGES: Catches errors at compile time, excellent tooling
+   DISADVANTAGES: Build step required, type complexity
+   IMPLEMENTATION QUALITY: Properly configured with strict mode
+
+7. Prisma (6.19.3) - ORM / Database access
+   WHY: Type-safe database access, auto-generated queries, migrations
+   ADVANTAGES: Excellent TypeScript integration, migration system
+   DISADVANTAGES: Query performance for complex joins, connection management
+   IMPLEMENTATION QUALITY: Properly configured but schema is nearly empty
+   ALTERNATIVES: Drizzle ORM, TypeORM, Knex.js
+
+8. PostgreSQL 17 - Database
+   WHY: Production-grade RDBMS, strong consistency, excellent querying
+   ADVANTAGES: ACID compliance, mature, rich feature set
+   DISADVANTAGES: Scaling complexity, vertical scaling limits
+   ALTERNATIVES: MySQL, CockroachDB (distributed SQL)
+
+9. Redis 7 (via ioredis) - Cache / Queue backend
+   WHY: In-memory caching, BullMQ backend, pub/sub
+   ADVANTAGES: Blazing fast, widely supported
+   IMPLEMENTATION QUALITY: Connection configured but not utilized in business logic
+
+10. BullMQ (5.x) - Job queue library
+    WHY: Redis-backed job processing, retries, scheduling
+    ADVANTAGES: Reliable, feature-rich, TypeScript support
+    IMPLEMENTATION QUALITY: Queue and worker scaffolded with test queue only
+    ALTERNATIVES: Agenda, Bee-Queue, RabbitMQ
+
+11. Pino (10.x) - Logging library
+    WHY: Fast structured logging for Node.js
+    ADVANTAGES: Performance, JSON output, serialization
+    IMPLEMENTATION QUALITY: Listed in dependencies but NOT imported anywhere
+    ALTERNATIVES: Winston, Bunyan
+
+12. React Hook Form (7.x) - Form management
+    WHY: Performant form validation, minimal re-renders
+    ADVANTAGES: Uncontrolled inputs, small bundle
+    IMPLEMENTATION QUALITY: NOT currently used (no forms exist yet)
+    ALTERNATIVES: Formik, TanStack Form
+
+13. Zod (4.x) - Schema validation
+    WHY: Runtime type validation, TypeScript inference
+    ADVANTAGES: Type-safe, composable, excellent TS integration
+    IMPLEMENTATION QUALITY: NOT currently used
+    ALTERNATIVES: Yup, Joi
+
+14. TanStack React Query (5.x) - Server state management
+    WHY: Caching, background refetching, request deduplication
+    ADVANTAGES: Reduces boilerplate, excellent devtools
+    IMPLEMENTATION QUALITY: Listed in dependencies but NOT configured or used
+    ALTERNATIVES: SWR, RTK Query
+
+15. Axios (1.x) - HTTP client
+    WHY: HTTP requests from Node.js/browser
+    ADVANTAGES: Interceptors, cancelation, wide support
+    IMPLEMENTATION QUALITY: Listed in dependencies but NOT currently used
+    ALTERNATIVES: fetch (native), ky, got
+
+16. Day.js (1.x) - Date manipulation
+    WHY: Lightweight alternative to Moment.js
+    ADVANTAGES: Small bundle, immutable, plugin architecture
+    IMPLEMENTATION QUALITY: Listed in dependencies but NOT currently used
+
+17. UUID (14.x) - UUID generation
+    WHY: Unique ID generation
+    IMPLEMENTATION QUALITY: Listed in dependencies but NOT currently used
+    NOTE: Prisma uses cuid() by default; UUID may be redundant
+
+18. Fastify plugins:
+    - @fastify/autoload: Auto-load routes/plugins from file system. Used correctly.
+    - @fastify/cors: CORS middleware. NOT yet registered.
+    - @fastify/helmet: Security headers. NOT yet registered.
+    - @fastify/jwt: JWT authentication. NOT yet registered.
+    - @fastify/rate-limit: Rate limiting. NOT yet registered.
+    - @fastify/sensible: Error handling utilities. USED.
+    - @fastify/swagger: API documentation. NOT yet registered.
+
+================================================================================
+PACKAGE ANALYSIS
+================
+
+ROOT package.json DEV DEPENDENCIES:
+
+Package                           Used?   Purpose
+---------------------------------------------------------------------
+@babel/core                       NO      Babel transpilation (dev)
+@babel/preset-react               NO      React preset
+@eslint/js                        YES     ESLint core
+@next/eslint-plugin-next          NO      Next.js ESLint plugin
+@nx/devkit                        YES     Nx configuration
+@nx/docker                        NO      Nx Docker support
+@nx/esbuild                       YES     Nx esbuild executor
+@nx/eslint                        YES     Nx ESLint plugin
+@nx/eslint-plugin                 NO      Nx ESLint rules
+@nx/jest                          YES     Nx Jest plugin
+@nx/js                            YES     Nx JS plugin
+@nx/next                          YES     Nx Next.js plugin
+@nx/node                          YES     Nx Node plugin
+@nx/playwright                    NO      Nx Playwright plugin
+@nx/react                         YES     Nx React plugin
+@nx/vite                          YES     Nx Vite plugin
+@nx/web                           YES     Nx Web plugin
+@playwright/test                  NO      E2E testing (not used yet)
+@swc-node/register                YES     SWC Node.js register
+@swc/cli                          NO      SWC CLI
+@swc/core                         YES     SWC transpiler
+@swc/helpers                      YES     SWC runtime helpers
+@swc/jest                         NO      SWC Jest integration
+@testing-library/dom              NO      DOM testing utilities
+@testing-library/react            NO      React testing utilities
+@types/jest                       YES     Jest type definitions
+@types/node                       YES     Node.js type definitions
+@types/react                      YES     React type definitions
+@types/react-dom                  YES     React DOM type definitions
+@vitejs/plugin-react              YES     Vite React plugin
+babel-jest                        NO      Babel Jest transformer
+cross-env                         NO      Cross-platform env vars
+esbuild                           YES     Build tool
+eslint                            YES     Linter
+eslint-config-next                NO      Next.js ESLint config
+eslint-config-prettier            YES     Prettier ESLint integration
+eslint-plugin-import              YES     Import rules
+eslint-plugin-jsx-a11y            YES     Accessibility rules
+eslint-plugin-playwright          NO      Playwright ESLint rules
+eslint-plugin-react               YES     React ESLint rules
+eslint-plugin-react-hooks         YES     React Hooks rules
+husky                             NO      Git hooks
+jest                              YES     Test runner
+jest-environment-jsdom            NO      JSDOM test environment
+jest-environment-node             NO      Node test environment
+jest-util                         YES     Jest utilities
+jiti                              NO      TypeScript runtime
+jsonc-eslint-parser               YES     JSONC ESLint parser
+lint-staged                       NO      Staged file linting
+nx                                YES     Nx CLI
+prettier                          YES     Code formatter
+prisma                            YES     Prisma CLI (schema management)
+rimraf                            NO      File deletion
+ts-jest                           NO      TypeScript Jest transformer (SWC used instead)
+ts-node                           NO      TypeScript execution (tsx used instead)
+tslib                             YES     TypeScript runtime helpers
+tsx                               NO      TypeScript execution
+typescript                        YES     TypeScript compiler
+typescript-eslint                 YES     TypeScript ESLint integration
+vite                              YES     Vite bundler
+vite-plugin-dts                   YES     Vite TypeScript declaration plugin
+
+ROOT package.json DEPENDENCIES:
+
+Package                           Used?   Location
+---------------------------------------------------------------------
+@fastify/autoload                 YES     apps/api
+@fastify/cors                     NO      Not registered yet
+@fastify/helmet                   NO      Not registered yet
+@fastify/jwt                      NO      Not registered yet
+@fastify/rate-limit               NO      Not registered yet
+@fastify/sensible                 YES     apps/api (registered)
+@fastify/swagger                  NO      Not registered yet
+@prisma/client                    YES     libs/data-access
+@tanstack/react-query             NO      Not configured/used
+axios                             NO      Not used
+bullmq                            YES     libs/queues + apps/worker
+dayjs                             NO      Not used
+dotenv                            YES     apps/api + apps/worker
+fastify                           YES     apps/api
+fastify-plugin                    YES     apps/api (plugins)
+ioredis                           YES     libs/queues (Redis connection)
+next                              YES     apps/web
+pino                              NO      Not used (imported nowhere)
+pino-pretty                       NO      Not used
+react                             YES     apps/web
+react-dom                         YES     apps/web
+react-hook-form                   NO      Not used
+uuid                              NO      Not used
+zod                               NO      Not used
+
+UNUSED PACKAGES (installed but never imported):
+- @fastify/cors
+- @fastify/helmet
+- @fastify/jwt
+- @fastify/rate-limit
+- @fastify/swagger
+- @tanstack/react-query
+- axios
+- dayjs
+- pino
+- pino-pretty
+- react-hook-form
+- uuid
+- zod
+
+These 13 packages are in the root package.json dependencies but are NOT
+currently imported or configured anywhere in the codebase. While many of
+these will be needed for future implementation (particularly @fastify/jwt,
+@tanstack/react-query, zod), they currently add unnecessary weight to the
+dependency tree and deployment images.
+
+MISSING PACKAGES (expected but not present):
+- No AI/LLM SDK (OpenAI, Anthropic, etc.) - needed for AI summaries
+- No OAuth library (simple-oauth2, openid-client) - needed for GitHub OAuth
+- No encryption library (Node.js crypto built-in may suffice)
+- No charting library (recharts, chart.js, d3) - needed for dashboard
+- No testing: Supertest (API integration tests)
+- No TailwindCSS (noted in PRD but not installed)
+
+DEPENDENCY HEALTH:
+- All versions appear recent and compatible (as of mid-2026)
+- pnpm workspace protocol (*) used for internal packages
+- Prisma v6.19.3 is the latest
+- Next.js 16.1.6 is the latest
+- Fastify 5.2.1 is current
+- React 19 is latest
+- TypeScript 5.9 is latest
+
+================================================================================
+APPLICATION ARCHITECTURE
+========================
+
+CURRENT ARCHITECTURE:
+Monorepo with three application targets and multiple shared libraries.
+
+APPLICATION LAYERS:
+
+1. INFRASTRUCTURE LAYER
+   - Docker Compose with Postgres 17, Redis 7, API, Worker, Web services
+   - Dockerfiles for each application (multi-stage builds)
+   - Network isolation (bridge network)
+   - Health checks for all services
+
+2. DATA ACCESS LAYER (libs/data-access)
+   - Prisma ORM with PostgreSQL
+   - Singleton PrismaClient pattern
+   - Repository pattern (UserRepository exists)
+   - Two versions of UserRepository exist (one functional in prisma/repositories,
+     one stubbed in src/repositories throwing Not Implemented)
+
+3. API LAYER (apps/api)
+   - Fastify server with plugin architecture
+   - Auto-load of plugins and routes via @fastify/autoload
+   - Currently has: prisma plugin, sensible plugin, health/root/test routes
+   - No authentication, no business logic routes
+   - Services directory: UserService exists as a commented-out stub
+
+4. WEB LAYER (apps/web)
+   - Next.js App Router
+   - Single page (default Nx welcome page)
+   - Single API route (GET /api/hello)
+   - No business pages, components, or data fetching
+
+5. WORKER LAYER (apps/worker)
+   - Standalone Node.js process
+   - Prisma client for database access
+   - BullMQ worker for background job processing
+   - Currently only has test queue worker
+
+6. QUEUE LAYER (libs/queues)
+   - BullMQ backed by Redis
+   - Producer and worker connections (separate IORedis instances)
+   - Test queue defined but no business queues
+
+ROUTING:
+- API: Fastify routes auto-loaded from filesystem
+- Current routes: GET /, GET /health, GET /queue/test
+- Web: Next.js App Router
+- Current routes: / (root), /api/hello
+- No dynamic routes, no nested layouts beyond root
+
+DATA FLOW (CURRENT):
+- API receives HTTP request -> Prisma query PostgreSQL -> returns JSON
+- No authentication, no middleware, no validation
+
+DATA FLOW (INTENDED per sprint plan):
+- Web (Next.js) -> API (Fastify) -> Service Layer -> Repository -> Prisma -> PostgreSQL
+- Webhook (GitHub) -> API verification -> BullMQ Queue -> Worker -> Prisma -> PostgreSQL
+- Worker -> Metrics aggregation -> metrics_snapshot table
+- Worker (AI) -> LLM API -> ai_summaries table
+- Dashboard -> API -> Redis cache (if available) -> metrics_snapshot -> Response
+
+COMPONENT HIERARCHY (CURRENT):
+- RootLayout -> Index page (Nx welcome page)
+- No reusable components yet
+
+RENDERING STRATEGY:
+- Web: Next.js default (Server Components by default)
+- No configuration for static/dynamic rendering
+- No ISR or streaming configured
+
+ARCHITECTURE QUALITY ASSESSMENT:
+The architectural decisions are sound for the intended use case:
+- Monorepo with Nx is appropriate for a multi-service application
+- Fastify + Next.js + Worker is a proven microservices pattern
+- BullMQ for async processing is correct
+- Prisma + PostgreSQL is production-grade
+- Redis for caching + queue backend is standard
+
+However, the architecture is currently 95% empty scaffolding.
+
+POTENTIAL IMPROVEMENTS:
+- Consider adding an API Gateway layer (e.g., Nginx, Traefik) for SSL termination
+- Consider adding a service mesh for inter-service communication
+- Add centralized error handling and logging (Pino is installed but unused)
+- Add health check endpoints for all services
+- Consider using tRPC for typesafe API communication
+- Consider adding OpenAPI/Swagger documentation (@fastify/swagger)
+
+================================================================================
+BUSINESS FLOW
+=============
+
+INTENDED BUSINESS FLOW (per sprint planning):
+
+1. Organization Discovery & Signup
+   - User visits PulseOps website
+   - Creates organization account (tenant)
+   - Automatically becomes Admin
+
+2. Team Invitation
+   - Admin invites teammates via email
+   - Invitees receive email with single-use token
+   - Accept invite -> join organization with assigned role
+   - One-tenant-per-user constraint (MVP)
+
+3. GitHub Integration
+   - Admin/Tech Lead connects GitHub via OAuth
+   - Selects repositories to track
+   - System registers webhooks on selected repos
+
+4. Data Ingestion
+   - GitHub sends webhooks for pull_request, pull_request_review, push
+   - API verifies HMAC signature, enqueues to BullMQ
+   - Worker normalizes and upserts data into database
+   - Idempotent processing prevents duplicates
+
+5. Metrics Computation
+   - Metrics aggregation worker computes throughput, latency, size stats
+   - Writes to metrics_snapshot table
+   - Risk flag rules evaluate PRs (large + no reviews = risk)
+   - Redis cache for fast dashboard queries
+
+6. Dashboard
+   - User views dashboard with throughput charts
+   - Review latency metrics
+   - PR size distribution
+   - Risk flag list
+   - Filter by repo, time range
+
+7. AI Summaries
+   - Merged PR triggers AI summary generation
+   - Weekly digest scheduled for active tenants
+   - AI calls happen in worker, NOT in API request path
+   - Feature-flag gated
+
+8. Guardrails (Advisory)
+   - Static recommendation cards
+   - Branching strategy recommendations
+   - Review policy suggestions
+   - Dismissable by Admin/Tech Lead
+
+CURRENT IMPLEMENTED FLOW:
+- HTTP request to GET / -> returns { name, status, database }
+- HTTP request to GET /health -> returns { status: 'ok' } if DB connected
+- HTTP request to GET /queue/test -> enqueues a test job -> worker logs it
+- HTTP request to GET /api/hello -> returns 'Hello, from API!'
+- Root page renders Nx welcome screen
+
+COMPARISON:
+The current implementation covers approximately 1% of the intended business
+flow. Only infrastructure verification endpoints and a test queue exist.
+
+MISSING STEPS:
+- ALL business flows are missing
+- No authentication, no tenant creation, no GitHub integration
+- No data ingestion pipeline
+- No dashboard
+- No AI service
+- No guardrails
+
+================================================================================
+PAGE ANALYSIS
+=============
+
+HOME (/)
+PURPOSE: Intended to be the landing/dashboard page
+CURRENT: Nx-generated welcome page with Nx documentation links
+COMPLETED: 5% (skeleton only, no business content)
+MISSING: Entire dashboard UI, authentication, navigation
+BROKEN UI: None (it renders correctly as a static page)
+BUSINESS LOGIC: None
+
+HELLO API (/api/hello)
+PURPOSE: Next.js API route (stub)
+CURRENT: Returns 'Hello, from API!'
+COMPLETED: 10% (minimal working API route)
+MISSING: Connection to backend API, actual business endpoints
+
+EXPECTED FUTURE PAGES (per sprint plan):
+- /dashboard (or /) - Engineering health dashboard
+- /auth/signup - Organization signup
+- /auth/login - User login
+- /auth/invite/:token - Invite acceptance
+- /settings/integrations - GitHub OAuth connection
+- /settings/team - Team management
+- /summaries - AI summaries view
+- /settings/guardrails - Guardrail configuration
+- /profile - User profile
+
+NONE of these pages exist.
+
+================================================================================
+COMPONENT ANALYSIS
+==================
+
+CURRENT COMPONENTS:
+
+1. RootLayout (apps/web/app/layout.tsx)
+   PURPOSE: Next.js root layout with HTML/body structure
+   REUSABILITY: 1 use (root layout)
+   CODE QUALITY: Basic, no metadata customization, no fonts, no providers
+   COMPLEXITY: Minimal (8 lines of JSX)
+   MISSING: No QueryClientProvider (TanStack Query), no AuthProvider,
+            no theme provider, no font loading, no SEO metadata
+
+2. Index (apps/web/app/page.tsx)
+   PURPOSE: Home page (Nx default welcome page)
+   REUSABILITY: 0 (single-use, will be replaced)
+   CODE QUALITY: Nx-generated boilerplate
+   COMPLEXITY: High (469 lines for what should be a simple redirect or dashboard)
+   NOTE: This file is PURE DEAD CODE for the actual application - it will be
+         entirely replaced when business pages are implemented
+
+3. OrgFeature (libs/feature/src/lib/feature.tsx)
+   PURPOSE: Nx-generated feature demo component
+   REUSABILITY: 0 (not imported anywhere)
+   STATUS: DEAD CODE - never imported or used in the application
+   CODE QUALITY: Minimal (welcome text)
+
+UNUSED COMPONENT LIBRARIES:
+- libs/ui: Stub only, returns 'ui' string
+- libs/feature: Has a React component but not imported
+
+EXPECTED FUTURE COMPONENTS:
+- Dashboard cards/charts
+- Navigation/sidebar
+- Data tables
+- Forms (signup, login, invite)
+- Modals
+- Loading skeletons
+- Error boundaries
+- Empty state illustrations
+
+================================================================================
+UI / UX ANALYSIS
+================
+
+CURRENT STATE:
+- Default Next.js/Nx boilerplate page
+- No custom design system
+- No TailwindCSS (not installed)
+- No component library (MUI, Chakra, shadcn/ui)
+- No design tokens
+- No dark mode
+- No responsive layout (beyond the boilerplate)
+- No loading states
+- No error states
+- No empty states
+- No forms
+- No animations beyond CSS transitions in boilerplate
+- No accessibility considerations beyond boilerplate
+- No fonts configured
+- No theme
+
+CURRENT global.css: 501 lines of Nx boilerplate styles for the welcome page.
+These are essentially dead code for the actual application.
+
+PROFESSIONAL QUALITY SCORE: 1/10 (only scaffolding exists)
+
+================================================================================
+ROUTING ANALYSIS
+================
+
+CURRENT ROUTES:
+
+API (Fastify):
+- GET / - Root info endpoint
+- GET /health - Health check
+- GET /queue/test - Test queue enqueue
+
+Web (Next.js):
+- / - Home page (Nx welcome)
+- /api/hello - Hello API
+
+EXPECTED ROUTES (per sprint plan):
+
+API:
+- POST /auth/signup
+- POST /auth/login
+- POST /auth/refresh
+- POST /auth/logout
+- POST /tenants - Tenant signup
+- GET /tenants/:id - Tenant info
+- POST /tenants/:id/invites - Create invite
+- POST /invites/:token/accept - Accept invite
+- POST /webhooks/github - GitHub webhook receiver
+- GET /projects - List projects
+- POST /projects - Add project
+- GET /metrics?range=7d|30d&projectId= - Metrics endpoint
+- GET /summaries/pr/:id - PR summary
+- GET /summaries/weekly - Weekly summary
+- GET /guardrails - Guardrail recommendations
+- PATCH /guardrails/:id - Dismiss guardrail
+
+Web:
+- / - Dashboard
+- /auth/signup
+- /auth/login
+- /auth/invite/:token
+- /settings/integrations
+- /settings/team
+- /settings/profile
+- /summaries
+
+MISSING:
+- All application routes are missing
+- No 404 handling
+- No error routes
+- No loading states
+- No route groups for auth vs. authenticated pages
+- No middleware for auth protection
+
+NAVIGATION FLOW:
+Current: No navigation - single page
+Intended: Login -> Dashboard -> (Metrics, Settings, Summaries)
+
+================================================================================
+STATE MANAGEMENT ANALYSIS
+=======================
+
+CURRENT STATE MANAGEMENT:
+None implemented.
+
+CURRENT STATE:
+- No global state
+- No local state (no interactive components)
+- No Context providers
+- No custom hooks
+- No TanStack Query configuration (package installed but not used)
+- No Zustand or Redux (not installed, not needed for MVP)
+- No React Query client provider
+
+EXPECTED STATE MANAGEMENT:
+- TanStack Query for server state (API caching, refetching)
+- React Context for auth state (current user, tenant, role)
+- React Hook Form for form state (signup, login, invite)
+- Zustand (optional) for UI state (sidebar, modals, filters)
+
+SCALABILITY OF CURRENT APPROACH:
+TanStack Query + React Context is appropriate for the MVP scale.
+If the application grows significantly, consider Zustand or Jotai for
+complex UI state, and possibly migrate to a more robust state management
+solution for shared data across the application.
+
+MISSING ARCHITECTURE:
+- No QueryClientProvider wrapping the root layout
+- No AuthContext or useAuth hook
+- No global loading state management
+- No optimistic updates pattern
+- No cache invalidation strategy
+
+================================================================================
+DATA MODEL ANALYSIS
+===================
+
+CURRENT PRISMA SCHEMA:
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+}
+
+This is a 3-field User model with no relationships, no indexes beyond the
+primary key and unique email constraint.
+
+EXPECTED ENTITIES (per sprint planning document):
+
+1. Tenant (Organization)
+   - id, name, slug, createdAt, updatedAt
+   - Relationships: has many TenantUsers, Projects, Integrations
+
+2. User
+   - id, email, name, passwordHash, createdAt, updatedAt
+   - CURRENT: only email, name, createdAt (no password, no relationships)
+   - Relationships: belongs to Tenant through TenantUser
+
+3. TenantUser (Membership with role)
+   - id, tenantId, userId, role (Admin, PM, TechLead, Developer)
+   - createdAt, updatedAt
+   - Relationships: belongs to Tenant, belongs to User
+
+4. Invite
+   - id, tenantId, email, role, token, expiresAt
+   - status (pending, accepted, expired, revoked)
+   - Relationships: belongs to Tenant
+
+5. Session
+   - id, userId, refreshTokenHash, expiresAt
+   - Relationships: belongs to User
+
+6. Integration
+   - id, tenantId, provider (github), type
+   - accessTokenEncrypted, encryptionKeyVersion
+   - Relationships: belongs to Tenant
+
+7. Project
+   - id, tenantId, name, externalId (GitHub repo ID)
+   - Relationships: belongs to Tenant, has many Repositories
+
+8. Repository
+   - id, projectId, name, fullName, externalId
+   - webhookSecret, webhookId
+   - Relationships: belongs to Project
+
+9. PullRequest
+   - id, repositoryId, tenantId, externalId, number, title
+   - state, author, createdAt, mergedAt, closedAt
+   - additions, deletions, changedFiles
+   - Relationships: belongs to Repository, has many Reviews, Commits
+
+10. Review
+    - id, pullRequestId, reviewer, state, submittedAt
+    - Relationships: belongs to PullRequest
+
+11. PrCommit
+    - id, pullRequestId, sha, message, author
+    - Relationships: belongs to PullRequest
+
+12. PrFile
+    - id, pullRequestId, filename, additions, deletions, status
+    - Relationships: belongs to PullRequest
+
+13. MetricsSnapshot
+    - id, tenantId, projectId, range (7d, 30d)
+    - prCount, avgReviewLatency, avgPrSize, riskCount
+    - snapshot JSON data
+
+14. RiskFlag
+    - id, pullRequestId, type, description
+    - resolved (boolean)
+
+15. AiSummary
+    - id, type (pr, weekly), pullRequestId (nullable)
+    - tenantId, content, model, tokenUsage
+    - generatedAt
+
+16. AiJob
+    - id, type, status, pullRequestId, tenantId
+    - retryCount, errorMessage
+    - Relationships: tenantId
+
+17. AiPromptLog
+    - id, aiJobId, prompt, response, tokenUsage, latencyMs
+    - Relationships: aiJobId
+
+18. WebhookEvent
+    - id, tenantId, provider, deliveryId, eventType
+    - payload (JSON), status, attempts
+    - Relationships: tenantId
+
+19. GuardrailRecommendation
+    - id, tenantId, type, title, description
+    - isDismissed
+    - Relationships: tenantId
+
+20. AuditLog
+    - id, tenantId, actorId, action, entityType, entityId
+    - before, after (JSON), createdAt
+
+The current schema has 1 model out of approximately 20 expected models (5%).
+The expected data model has 20+ entities with complex relationships.
+
+================================================================================
+AUTHENTICATION ANALYSIS
+=======================
+
+CURRENT AUTHENTICATION:
+None. The API has no authentication middleware, no JWT handling, no
+session management. All routes are publicly accessible.
+
+INSTALLED BUT NOT CONFIGURED:
+- @fastify/jwt (JWT plugin for Fastify)
+- No JWT secret configured
+- No auth routes
+
+EXPECTED AUTHENTICATION FLOW (per sprint plan):
+1. POST /auth/signup -> creates tenant + user with admin role
+2. POST /auth/login -> validates credentials -> returns JWT access token
+3. JWT contains: sub (userId), tenant_id, role, exp
+4. Refresh token as httpOnly cookie
+5. POST /auth/refresh -> validates refresh token -> new access token
+6. POST /auth/logout -> invalidates session
+
+PROTECTED ROUTES:
+- All routes except signup/login should require valid JWT
+- Role-based access: Admin, PM, TechLead, Developer
+- Tenant scoping: every query scoped by tenant_id from JWT
+
+SECURITY CONSIDERATIONS:
+- Password hashing with argon2id (mentioned in sprint plan)
+- JWT signing with RS256 or HS256
+- httpOnly refresh tokens
+- CSRF protection (not mentioned but needed)
+- Rate limiting on auth endpoints (@fastify/rate-limit is installed)
+
+CURRENT ISSUES:
+- No authentication at all - anyone can access any endpoint
+- No user registration
+- No session management
+- No password hashing
+- No JWT configuration
+
+================================================================================
+API ANALYSIS
+============
+
+CURRENT APIS:
+
+Fastify API (apps/api):
+- GET / - Root info (name, status, database connection)
+- GET /health - Health check (DB ping)
+- GET /queue/test - Add job to test queue
+
+Next.js API:
+- GET /api/hello - Returns 'Hello, from API!'
+
+COMMUNICATION PATTERN:
+- REST-style (not strict REST)
+- No GraphQL
+- No Server Actions (Next.js feature not used)
+- No webhook endpoints implemented
+
+MOCK DATA:
+- None. The application uses real (but empty) database.
+
+STATIC DATA:
+- The web frontend renders static Nx boilerplate content.
+- No API calls are made from the frontend.
+
+EXPECTED APIS (per sprint plan):
+
+Auth:
+- POST /auth/signup
+- POST /auth/login
+- POST /auth/refresh
+- POST /auth/logout
+
+Tenant:
+- POST /tenants
+- GET /tenants/:id
+- POST /tenants/:id/invites
+- POST /invites/:token/accept
+
+GitHub Integration:
+- GET /auth/github/oauth-url
+- GET /auth/github/callback
+- POST /projects
+- GET /projects
+- DELETE /projects/:id
+
+Webhooks:
+- POST /webhooks/github
+
+Metrics:
+- GET /metrics?range=7d|30d&projectId=
+
+Summaries:
+- GET /summaries/pr/:id
+- GET /summaries/weekly
+
+Guardrails:
+- GET /guardrails
+- PATCH /guardrails/:id
+
+ALL of these are missing.
+
+================================================================================
+PERFORMANCE ANALYSIS
+====================
+
+CURRENT STATE:
+Performance analysis is premature since no business logic exists.
+However, the architectural foundation has both strengths and weaknesses.
+
+STRENGTHS:
+- Fastify: One of the fastest Node.js frameworks
+- BullMQ: Async processing prevents request blocking
+- Prisma connection pooling: Efficient database connections
+- Docker health checks: Service dependency management
+- Multi-stage Docker builds: Smaller production images
+- Nx caching: Faster builds with cache hits
+
+WEAKNESSES/RISKS:
+- Nx adds build overhead for small projects
+- Next.js bundle size for a dashboard app may be unnecessary
+- No code splitting configured
+- No image optimization configured
+- No bundle analysis tools in devDependencies
+- No performance budgets set
+- No lazy loading patterns
+- No Suspense boundaries
+- No streaming SSR configured
+- Redis cache layer not implemented
+- metrics_snapshot table not created
+- No database query optimization (no EXPLAIN ANALYZE)
+
+PERFORMANCE BOTTLENECKS (FUTURE):
+- Dashboard queries could be slow if metrics_snapshot is not properly indexed
+- Webhook ingestion could overload the database during backfill
+- AI API calls could timeout if synchronous
+- Next.js server components could delay initial page load
+- No CDN configured for static assets
+
+OPTIMIZATION OPPORTUNITIES:
+- Add compression middleware (@fastify/compress)
+- Configure Next.js ISR for dashboard pages
+- Implement Redis caching layer early
+- Add database indexes on tenant_id + query columns
+- Consider read replicas for dashboard queries
+- Implement virtual scrolling for large PR lists
+
+================================================================================
+SECURITY ANALYSIS
+=================
+
+CURRENT ISSUES:
+
+1. NO AUTHENTICATION (CRITICAL)
+   - All API endpoints are publicly accessible
+   - No JWT verification
+   - No session management
+
+2. NO AUTHORIZATION (CRITICAL)
+   - No RBAC enforcement
+   - No tenant isolation
+   - No role-based access control
+
+3. NO INPUT VALIDATION (HIGH)
+   - Zod is installed but not used
+   - No request body validation
+   - No query parameter validation
+   - No content-type validation
+
+4. NO CORS CONFIGURATION (MEDIUM)
+   - @fastify/cors is installed but not registered
+   - Default CORS policy may be permissive
+
+5. NO SECURITY HEADERS (MEDIUM)
+   - @fastify/helmet is installed but not registered
+   - No Content-Security-Policy
+   - No X-Frame-Options, X-Content-Type-Options
+   - No Strict-Transport-Security
+
+6. NO RATE LIMITING (MEDIUM)
+   - @fastify/rate-limit is installed but not registered
+   - Auth endpoints vulnerable to brute force
+   - API endpoints vulnerable to abuse
+
+7. NO API KEY VALIDATION (MEDIUM)
+   - Webhook endpoint will need HMAC verification
+   - No API keys for service-to-service communication
+
+8. EXPOSED PASSWORD IN DOCKER (LOW)
+   - .env.docker contains plaintext postgres password
+   - .env.example contains plaintext connection string
+
+9. NO ENCRYPTION AT REST (HIGH - FUTURE)
+   - GitHub tokens will need AES-256-GCM encryption
+   - No encryption service implemented
+   - No key management system
+
+10. NO AUDIT LOGGING (MEDIUM - FUTURE)
+    - No audit_logs table
+    - No sensitive action tracking
+    - No compliance trail
+
+11. NO CSRF PROTECTION (MEDIUM - FUTURE)
+    - No CSRF tokens for state-changing operations
+    - JWT stored in localStorage vulnerable to XSS
+
+12. ENVIRONMENT VARIABLES (MEDIUM)
+    - No .env validation at startup
+    - Missing env vars cause silent failures
+    - No schema validation for configuration
+
+================================================================================
+SCALABILITY ANALYSIS
+====================
+
+CURRENT SCALABILITY ASSESSMENT:
+The project is in early scaffold stage, so scalability analysis is
+primarily about the FOUNDATION, not the current implementation.
+
+SCALABLE ELEMENTS:
+- Monorepo structure scales well with Nx (caching, dependency graph)
+- pnpm workspace scales efficiently
+- Fastify is horizontally scalable
+- PostgreSQL can scale vertically and with read replicas
+- Redis provides fast caching layer
+- BullMQ enables distributed job processing
+- Docker/Kubernetes ready (Dockerfiles exist)
+- Multi-tenant design from the start
+- Tenant isolation is a core architectural principle
+
+NON-SCALABLE ELEMENTS:
+- No load balancing strategy
+- No database connection pooling configuration
+- No read/write splitting for database
+- No CDN strategy for static assets
+- No horizontal pod autoscaling configuration
+- No circuit breaker pattern for external services
+- No distributed tracing
+- No centralized logging aggregation
+- No health check for worker service (even Docker health check)
+- No graceful degradation strategy
+- No feature flags (mentioned in sprint plan but not implemented)
+- No A/B testing infrastructure
+
+MICROSERVICES READINESS:
+The current architecture (API + Worker + Web) is a good foundation for
+microservices. However, there are no API contracts/agreements between
+services, no service mesh, and no inter-service communication pattern
+defined. The services currently communicate through the database and
+Redis queues, which is appropriate for MVP scale.
+
+MULTI-TENANT READINESS:
+The sprint plan emphasizes tenant isolation as a core principle, but
+the current codebase has zero tenant awareness. No tables have tenant_id,
+no middleware enforces tenant scoping, and the User model has no
+relationship to any tenant concept.
+
+CLOUD READINESS:
+Dockerfiles are provided, which is the minimum for cloud deployment.
+Missing: Kubernetes manifests, Helm charts, Terraform/Pulumi config,
+CI/CD pipeline configuration, secrets management, cloud-specific
+configurations (AWS ECS/EKS, GCP Cloud Run, etc.).
+
+================================================================================
+CODE QUALITY REVIEW
+===================
+
+NAMING CONVENTIONS:
+- Good: PascalCase for classes, camelCase for functions/variables
+- Good: kebab-case for file names
+- Good: Descriptive route file names (health.ts, root.ts, test.ts)
+- Issue: Some files use .js extensions in imports despite being .ts source
+- Issue: Inconsistent naming of Fastify instance (fastify vs app vs server)
+
+FOLDER ORGANIZATION:
+- Good: Domain-driven structure (plugins, routes, services, types)
+- Good: Library packages separated by concern (data-access, queues, logger)
+- Issue: Duplicate repository files (prisma/repositories/ vs src/repositories/)
+- Issue: Many libraries are empty stubs (config, domain, shared, testing, ui)
+- Issue: Dead code in libs/feature (unused React component)
+
+ARCHITECTURE CONSISTENCY:
+- Good: Plugin pattern consistently used in Fastify
+- Good: Prisma singleton pattern implemented correctly
+- Good: Repository pattern started
+- Issue: Two different code styles in UserRepository (one functional, one stubbed)
+- Issue: Worker connection import uses circular reference (@pulseops/queues importing from own lib)
+
+COMMENTS AND DOCUMENTATION:
+- Issue: Minimal inline comments
+- Issue: Some commented-out code left in files (logger, old Prisma client import)
+- Issue: No JSDoc comments on exported functions
+- Issue: No README files with actual project information
+- Good: Sprint planning document is comprehensive
+
+MAINTAINABILITY:
+- Issue: 13 unused packages in root dependencies
+- Issue: Multiple stub libraries that may never be used
+- Issue: Nx project.json missing for some libraries
+- Issue: No npm scripts for common development tasks (dev, build, test) at root level
+
+TECHNICAL DEBT (CURRENT):
+- Unused packages (13) in root package.json
+- Dead code: libs/feature (unused React component)
+- Dead code: libs/config, domain, shared, testing, ui (stub functions)
+- Dead code: apps/web/app/page.tsx (Nx welcome page, 469 lines of boilerplate)
+- Dead code: apps/web/app/global.css (501 lines of Nx boilerplate styles)
+- Dead code: apps/web/app/page.module.css (empty style)
+- Duplicate code: UserRepository in two locations
+- Commented-out code: user.service.ts, logger.ts, client.ts (old Prisma import)
+- Unnecessary dependency: @prisma/client in apps/api (should come from libs/data-access)
+- Empty barrel exports: several libs/src/index.ts have no meaningful exports
+
+CODE QUALITY SCORE: 5/10
+(Good architectural patterns but significant dead code, unused dependencies,
+and empty stubs. The code that exists is clean but there's very little of it.)
+
+================================================================================
+BROKEN OR INCOMPLETE AREAS
+==========================
+
+ISSUE 1: DUPLICATE USER REPOSITORY
+CURRENT STATE: Two versions exist:
+- libs/data-access/repositories/user.repository.ts (functional - has findAll, create)
+- libs/data-access/src/repositories/user.repository.ts (stub - throws Not Implemented)
+EXPECTED STATE: Single source of truth
+IMPACT: Medium - both could cause confusion and silent failures
+PRIORITY: High (before any development continues)
+
+ISSUE 2: CIRCULAR DEPENDENCY RISK IN QUEUES
+CURRENT STATE: libs/queues/src/lib/worker.ts imports from '@pulseops/queues'
+  which re-exports everything from lib/redis. This is a self-reference.
+EXPECTED STATE: Import should be a relative import (./redis.js)
+IMPACT: Medium - may cause runtime errors
+PRIORITY: High
+
+ISSUE 3: DEAD CODE - NX WELCOME PAGE
+CURRENT STATE: apps/web/app/page.tsx is 469 lines of Nx boilerplate that will
+  never be used in the actual application.
+EXPECTED STATE: Should be replaced with a minimal placeholder or redirect
+IMPACT: Low (visual only, but adds unnecessary code)
+PRIORITY: Low
+
+ISSUE 4: DEAD CODE - NX BOILERPLATE STYLES
+CURRENT STATE: apps/web/app/global.css has 501 lines of Nx boilerplate styles
+  that will never be used in the actual application.
+EXPECTED STATE: Should be replaced with minimal global styles
+IMPACT: Low (visual only)
+PRIORITY: Low
+
+ISSUE 5: UNUSED LIBRARY PACKAGES
+CURRENT STATE: libs/config, libs/domain, libs/shared, libs/testing, libs/ui
+  all contain only stub functions returning their own name.
+  libs/feature contains a React component that is never imported.
+EXPECTED STATE: Either remove or implement with actual functionality
+IMPACT: Low (adds maintenance overhead but doesn't break anything)
+PRIORITY: Low
+
+ISSUE 6: COMMENTED-OUT CODE
+CURRENT STATE: Several files contain large blocks of commented-out code:
+- libs/logger/src/lib/logger.ts (entire file is commented out)
+- libs/data-access/prisma/client.ts (has old import style commented)
+- apps/api/src/app/services/user.service.ts (entire file is commented out)
+EXPECTED STATE: Remove commented-out code, use version control for history
+IMPACT: Low - Medium (indicates incomplete migration)
+PRIORITY: Medium
+
+ISSUE 7: NO ROOT LEVEL DEV SCRIPTS
+CURRENT STATE: Root package.json only has infra:up/down and prisma scripts.
+  No "dev", "build", "test", "lint" scripts that developers expect.
+EXPECTED STATE: Add convenience scripts that delegate to Nx
+IMPACT: Low (developers must learn Nx commands)
+PRIORITY: Medium
+
+ISSUE 8: WORKER SERVICE NOT REGISTERING QUEUES
+CURRENT STATE: apps/worker/src/main.ts starts a BullMQ Worker for 'test-queue'
+  but this worker is instantiated as a side effect with no reference stored.
+  The connection import from @pulseops/queues creates a circular dependency.
+EXPECTED STATE: Proper worker registration with graceful shutdown
+IMPACT: Medium - worker may not start correctly or shut down gracefully
+PRIORITY: High
+
+ISSUE 9: MISSING PRISMA CLIENT GENERATION
+CURRENT STATE: The project expects @prisma/client to be generated, but
+  only the initial migration exists. No prisma generate has been run
+  for the current schema.
+EXPECTED STATE: prisma generate should be part of setup
+IMPACT: Medium - code won't compile without generation
+PRIORITY: High
+
+ISSUE 10: DATA-ACCESS LIBRARY HAS UNUSED EXPORTS
+CURRENT STATE: libs/data-access/src/index.ts exports UserRepository from
+  src/repositories (the stub version), while libs/data-access/repositories/
+  has the functional version. The API imports from @pulseops/data-access/prisma
+  directly, not from the barrel export.
+EXPECTED STATE: Clear export strategy
+IMPACT: Medium - could import the wrong version
+PRIORITY: High
+
+================================================================================
+MISSING FEATURES
+================
+
+CRITICAL (Blocking any meaningful use):
+
+1. User Authentication System
+   - Login, signup, logout, refresh token
+   - JWT issuance and verification
+   - Password hashing
+   - Session management
+
+2. Tenant Management
+   - Organization registration
+   - Multi-tenant data model
+   - Tenant-scoped queries
+
+3. Role-Based Access Control (RBAC)
+   - 4 roles: Admin, PM, Tech Lead, Developer
+   - Role enforcement on all endpoints
+   - Tenant-specific role assignment
+
+4. Complete Database Schema
+   - 19+ missing models (Tenant, TenantUser, Invite, Session, etc.)
+   - Proper indexes and relationships
+   - Migrations for all models
+
+5. Input Validation
+   - Zod schemas for all API endpoints
+   - Request body validation
+   - Query parameter validation
+
+6. API Security
+   - Helmet security headers
+   - CORS configuration
+   - Rate limiting
+   - CSRF protection
+
+HIGH (Significant business value):
+
+7. GitHub OAuth Integration
+   - OAuth flow with GitHub
+   - Token management
+   - Repository selection
+
+8. Webhook Ingestion Pipeline
+   - HMAC signature verification
+   - BullMQ queue setup
+   - Idempotent data processing
+   - Error handling and retries
+
+9. Engineering Health Dashboard
+   - Throughput charts
+   - Review latency metrics
+   - PR size distribution
+   - Risk flag display
+   - Time range filtering
+   - Repository filtering
+
+10. Metrics Computation
+    - metrics_snapshot table
+    - Aggregation worker
+    - Redis caching layer
+
+11. AI Summary Generation
+    - PR summaries on merge
+    - Weekly tenant digests
+    - LLM provider interface
+    - Worker-based processing
+
+MEDIUM (Important but not blocking):
+
+12. Guardrail Recommendations
+    - Static advisory cards
+    - Dismiss functionality
+
+13. Team Invitation Flow
+    - Email-based invitations
+    - Token-based acceptance
+
+14. Audit Logging
+    - Sensitive action tracking
+    - Append-only log table
+
+15. Tenant Isolation Testing
+    - Automated cross-tenant access tests
+    - Merge-blocking test gate
+
+16. E2E Testing
+    - Playwright test suite
+    - Core journey coverage
+
+17. Dashboard UI Components
+    - Charts library
+    - Data tables
+    - Navigation
+
+LOW (Nice to have):
+
+18. Error Handling Middleware
+    - Global error handler
+    - Structured error responses
+
+19. Logging Infrastructure
+    - Pino integration
+    - Structured logging
+    - Log levels
+
+20. API Documentation
+    - Swagger/OpenAPI setup
+    - Endpoint documentation
+
+21. Developer Experience
+    - Dev scripts (dev, build, test)
+    - README with setup instructions
+    - Environment variable validation
+
+22. CI/CD Pipeline
+    - GitHub Actions workflow
+    - Automated testing
+    - Deployment automation
+
+================================================================================
+PRODUCTION READINESS
+===================
+
+DEPLOYMENT READINESS: 3/10
+- Docker Compose configured for all services
+- Multi-stage Docker builds
+- Health checks configured
+- Docker network isolation
+- No Kubernetes manifests
+- No CI/CD pipeline
+- No secrets management
+- No staged deployments (staging/production)
+- No rollback strategy implemented
+- No monitoring/alerting
+
+ERROR HANDLING: 2/10
+- @fastify/sensible provides basic error handling
+- No global error handler
+- No structured error responses
+- No error categorization
+- No error reporting service (Sentry, Datadog)
+
+LOGGING: 1/10
+- Pino installed but not configured
+- Fastify has default logger (pino-based)
+- No structured logging format defined
+- No log aggregation
+- No log levels configured
+
+MONITORING: 0/10
+- No health check endpoint for worker
+- No metrics endpoint (Prometheus)
+- No application performance monitoring
+- No uptime monitoring
+- No error tracking
+
+SEO: 1/10
+- No metadata in root layout
+- No head management
+- No sitemap
+- No robots.txt
+- No structured data
+- Not relevant for authenticated SaaS app, but still missing
+
+ACCESSIBILITY: 1/10
+- No a11y considerations in boilerplate
+- No ARIA labels
+- No keyboard navigation
+- No focus management
+- No screen reader optimization
+
+TESTING: 1/10
+- Jest configured
+- One spec file exists (app.spec.ts)
+- No unit tests for business logic (none exists)
+- No integration tests
+- No E2E tests
+- No contract tests
+- Playwright installed but not used
+
+DOCUMENTATION: 2/10
+- Sprint planning document is excellent
+- No README with setup instructions
+- No API documentation
+- No architecture documentation
+- No deployment guide
+
+CONFIGURATION: 4/10
+- Environment variables template exists
+- Docker environment files exist
+- No configuration validation at startup
+- No typed configuration objects
+- No secrets management
+
+DEVOPS READINESS: 2/10
+- Docker Compose for local development
+- Dockerfiles for all services
+- No CI configuration
+- No CD configuration
+- No infrastructure as code
+- No secrets management
+
+================================================================================
+RECOMMENDED PROJECT ROADMAP
+===========================
+
+PHASE 1 - CRITICAL FOUNDATION (Current Priority)
+Estimated: 2-3 weeks for a small team
+
+1. Clean up dead code and unused packages
+   - Remove stub libraries (config, domain, shared, testing, ui)
+   - Remove libs/feature (unused component)
+   - Remove 13 unused package dependencies
+   - Remove duplicate UserRepository
+   - Remove commented-out code
+   - Replace Nx boilerplate pages
+
+2. Complete Prisma schema
+   - All 20 models: Tenant, User, TenantUser, Invite, Session
+   - Integration, Project, Repository, PullRequest, Review
+   - PrCommit, PrFile, MetricsSnapshot, RiskFlag
+   - AiSummary, AiJob, AiPromptLog, WebhookEvent
+   - GuardrailRecommendation, AuditLog
+   - Proper indexes, relationships, cascading deletes
+
+3. Fix circular dependency in queues library
+   - Change self-import from '@pulseops/queues' to './redis.js'
+
+4. Add root-level dev scripts
+   - dev, build, test, lint, typecheck
+
+5. Configure essential Fastify plugins
+   - @fastify/cors, @fastify/helmet, @fastify/rate-limit
+
+PHASE 2 - CORE BUSINESS FEATURES (MVP)
+Estimated: 4-6 weeks
+
+6. Authentication system
+   - JWT-based auth with @fastify/jwt
+   - Signup, login, refresh, logout
+   - Password hashing (argon2id)
+
+7. Tenant & identity management
+   - Organization signup
+   - Team invitation flow
+   - Role management
+
+8. RBAC implementation
+   - Role-based guards
+   - Tenant-scoped middleware
+   - Access control matrix
+
+9. GitHub integration
+   - OAuth flow
+   - Repository selection
+   - Webhook registration
+
+10. Webhook ingestion pipeline
+    - HMAC signature verification
+    - BullMQ queue + worker
+    - Idempotent data upsert
+
+PHASE 3 - CORE PRODUCT VALUE
+Estimated: 4-6 weeks
+
+11. Metrics computation
+    - Aggregation worker
+    - metrics_snapshot table
+    - Risk flag rules
+
+12. Dashboard UI
+    - Next.js dashboard pages
+    - Charts and metrics display
+    - Filters and navigation
+    - TanStack Query integration
+
+13. AI summaries
+    - LLM provider interface
+    - PR summary generation
+    - Weekly digest generation
+    - Feature flags
+
+14. Guardrails
+    - Recommendation generation
+    - Dismiss functionality
+
+PHASE 4 - HARDENING & PRODUCTION
+Estimated: 4-6 weeks
+
+15. Security hardening
+    - Encryption service for tokens
+    - Security audit
+    - Penetration testing preparation
+
+16. Tenant isolation testing
+    - Automated cross-tenant access tests
+    - Merge-blocking CI gate
+
+17. Testing infrastructure
+    - Unit tests
+    - Integration tests
+    - E2E tests (Playwright)
+    - Contract tests
+
+18. CI/CD pipeline
+    - GitHub Actions
+    - Automated testing
+    - Staged deployment
+    - Rollback strategy
+
+19. Monitoring & observability
+    - Logging with Pino
+    - Metrics with Prometheus
+    - Error tracking (Sentry)
+    - Health checks
+
+20. API documentation
+    - Swagger/OpenAPI
+    - API contract documentation
+
+PHASE 5 - SCALABILITY & ENTERPRISE
+Estimated: 8-12 weeks
+
+21. Performance optimization
+    - Query optimization
+    - Redis caching strategy
+    - CDN configuration
+    - Bundle optimization
+
+22. Enterprise features
+    - SSO/SAML
+    - Audit log UI
+    - Per-tenant queues
+    - Billing & subscriptions
+
+23. Multi-service hardening
+    - Service mesh
+    - Distributed tracing
+    - Circuit breakers
+    - Graceful degradation
+
+24. Additional integrations
+    - GitLab, Bitbucket
+    - Jira, Linear
+    - CI/CD providers
+
+================================================================================
+TECHNICAL DEBT
+==============
+
+ARCHITECTURE DEBT:
+- Circular dependency in libs/queues (self-import)
+- Duplicate UserRepository implementations
+- Unclear export strategy between libs/data-access/src vs libs/data-access/prisma
+- Multiple stub libraries that may never be used
+- No clear module boundary between API and Worker service
+- No shared API contract between services
+
+CODE DEBT:
+- 469 lines of Nx boilerplate in page.tsx (dead code)
+- 501 lines of Nx boilerplate CSS in global.css (dead code)
+- Commented-out code in 4+ files
+- Unused imports scattered across files
+- Empty stub functions in 5 libraries
+- One test file (app.spec.ts) testing nothing meaningful
+
+DESIGN DEBT:
+- No design system established
+- No component library
+- No TailwindCSS configured (common for modern Next.js apps)
+- No design tokens
+- No responsive design patterns
+- No dark mode support
+
+PERFORMANCE DEBT:
+- No bundle optimization
+- No lazy loading strategy
+- No image optimization
+- No caching strategy
+- No compression
+- No CDN configuration
+
+SECURITY DEBT:
+- No authentication (critical)
+- No authorization (critical)
+- No input validation (high)
+- No CORS (medium)
+- No security headers (medium)
+- No rate limiting (medium)
+- No encryption at rest (high - future)
+- Plaintext passwords in docker config (low)
+
+INFRASTRUCTURE DEBT:
+- No CI/CD pipeline
+- No infrastructure as code
+- No secrets management
+- No monitoring
+- No logging infrastructure
+- No backup strategy
+- No disaster recovery plan
+
+TESTING DEBT:
+- No meaningful tests
+- No integration tests
+- No E2E tests
+- No contract tests
+- Jest configured but not effectively used
+
+DOCUMENTATION DEBT:
+- No README with setup instructions
+- No API documentation
+- No architecture documentation
+- No deployment guide
+- No contributing guidelines
+
+================================================================================
+FINAL ASSESSMENT
+================
+
+EXECUTIVE SUMMARY:
+
+PulseOps is a well-structured but EMPTY project. The monorepo foundation
+with Nx, pnpm, Docker Compose, Fastify, Next.js, Prisma, and BullMQ is
+professionally scaffolded. The architectural decisions are sound. The
+sprint planning document is exceptional in its detail and realism.
+
+However, the codebase contains almost NO business logic. After evaluating
+every source file, the project is approximately 5% complete relative to
+its MVP goals. It has:
+
+- A Prisma schema with 1 of ~20 needed models
+- 3 API routes (health, root info, test queue)
+- 1 web page (Nx boilerplate)
+- 1 worker that processes a non-existent queue
+- 5 stub libraries that return their own name
+- 13 unused npm packages
+
+The project is at the "Day 1" stage of a 14-day sprint plan that was
+designed for a 4-person team. If that plan is realistic, the project
+requires significant acceleration.
+
+SCORES (out of 10):
+
+Architecture Score:       6/10
+(Good foundation, scalable pattern, but many missing architectural
+elements and circular dependency issue)
+
+Code Quality Score:       5/10
+(Clean code where it exists, but significant dead code, duplicate files,
+commented-out code, and stub implementations)
+
+UI/UX Score:              1/10
+(No application UI exists - only Nx boilerplate that will be replaced)
+
+Scalability Score:        4/10
+(Good foundations with Nx, Docker, BullMQ, Redis; but no actual
+scalability patterns implemented yet)
+
+Security Score:           1/10
+(No authentication, no authorization, no input validation, no security
+headers, no encryption - the project is essentially wide open)
+
+Maintainability Score:    4/10
+(Good monorepo structure, but dead code, unused dependencies, and
+incomplete libraries reduce maintainability)
+
+Production Readiness:     1/10
+(Not deployable as a business application; lacks all essential
+production requirements)
+
+WHAT IS IMPLEMENTED WELL:
+- Monorepo structure with Nx and pnpm workspaces
+- Docker Compose with proper health checks
+- Multi-stage Docker builds
+- Plugin architecture for Fastify
+- Singleton Prisma client pattern
+- BullMQ queue scaffolding
+- Redis connection configuration
+- Environment variable configuration
+
+WHAT IS INCOMPLETE:
+- Essentially everything except infrastructure scaffolding
+- Business logic: 0%
+- API endpoints: 3 of ~25 needed
+- Database schema: 1 of ~20 models
+- Frontend pages: 0 of ~8 needed
+- Authentication: 0%
+- Authorization: 0%
+- GitHub integration: 0%
+- Webhook ingestion: 0%
+- Dashboard: 0%
+- AI summaries: 0%
+- Testing: 0%
+- CI/CD: 0%
+
+BIGGEST ARCHITECTURAL RISKS:
+1. Circular dependency in queues library (must fix before adding more queues)
+2. Duplicate repository files (could cause confusion and bugs)
+3. 13 unused packages bloating dependency tree
+4. No authentication means the project cannot be deployed securely
+5. No tenant isolation means multi-tenant data model doesn't exist
+6. Prisma schema (1 model) is far from what's needed (20+ models)
+7. No input validation means future API endpoints will need retrofitting
+
+HIGHEST-PRIORITY IMPROVEMENTS:
+1. Fix the circular dependency in libs/queues/src/lib/worker.ts
+2. Remove duplicate UserRepository, keep one canonical version
+3. Remove unused npm packages from root package.json
+4. Complete Prisma schema with all required models
+5. Remove dead code (Nx boilerplate, stub libraries, commented-out code)
+6. Add authentication (@fastify/jwt registration)
+7. Add security middleware (@fastify/cors, @fastify/helmet, @fastify/rate-limit)
+8. Add input validation (Zod schemas)
+
+CAN THIS PROJECT EVOLVE INTO A PRODUCTION-GRADE, SCALABLE, MULTI-TENANT
+SAAS PLATFORM?
+
+YES, with the following caveats:
+- The architectural foundation is sound and professionally set up
+- The technology choices are appropriate for the intended use case
+- The sprint plan shows a clear, realistic path to MVP
+- The multi-tenant design is considered from the start
+
+BUT:
+- The project is currently 5% complete - significant investment is required
+- The team must focus on actual implementation, not scaffolding
+- Security must be addressed immediately (can't ship without auth)
+- The database schema needs a complete redesign from 1 to 20+ models
+- The codebase needs a cleanup pass (dead code, circular deps, duplicates)
+- No testing strategy is in place, which is risky for a multi-tenant SaaS
+
+With focused effort, this project could reach production-ready MVP status
+in 3-4 months with a small (2-4 person) dedicated team.
+
+================================================================================
+END OF REPORT
+================================================================================

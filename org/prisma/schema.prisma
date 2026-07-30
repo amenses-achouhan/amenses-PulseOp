@@ -7,9 +7,219 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum UserStatus {
+  PENDING_INVITATION
+  INVITED
+  PASSWORD_CHANGED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum MemberStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum RoleName {
+  OWNER
+  ADMIN
+  PROJECT_MANAGER
+  TECH_LEAD
+  DEVELOPER
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum SessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum TokenStatus {
+  PENDING
+  USED
+  EXPIRED
+}
+
+model Organization {
+  id        String             @id @default(cuid())
+  name      String
+  slug      String             @unique
+  ownerId   String?
+  status    OrganizationStatus @default(ACTIVE)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  owner                  User?                    @relation("OrganizationOwner", fields: [ownerId], references: [id])
+  users                  User[]                   @relation("OrganizationUsers")
+  members                OrganizationMember[]
+  roles                  Role[]
+  teams                  Team[]
+  settings               WorkspaceSettings?
+  invitations            Invitation[]
+  sessions               Session[]
+  emailVerificationToken EmailVerificationToken[]
+  passwordResetTokens    PasswordResetToken[]
+}
+
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
+  id                 String     @id @default(cuid())
+  organizationId     String
+  name               String?
+  email              String
+  passwordHash       String
+  status             UserStatus @default(PENDING_INVITATION)
+  mustChangePassword Boolean    @default(false)
+  emailVerifiedAt    DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  organization            Organization             @relation("OrganizationUsers", fields: [organizationId], references: [id], onDelete: Cascade)
+  ownedOrganizations       Organization[]           @relation("OrganizationOwner")
+  memberships              OrganizationMember[]
+  invitations              Invitation[]
+  sessions                 Session[]
+  createdInvitations       Invitation[]             @relation("InvitationCreator")
+  emailVerificationTokens  EmailVerificationToken[]
+  passwordResetTokens      PasswordResetToken[]
+
+  @@unique([organizationId, email])
+  @@index([email])
+}
+
+model OrganizationMember {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  roleId         String
+  teamId         String?
+  status         MemberStatus @default(INVITED)
+  invitedBy      String?
+  joinedAt       DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id])
+  team         Team?        @relation(fields: [teamId], references: [id])
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, status])
+}
+
+model Role {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           RoleName
+  createdAt      DateTime @default(now())
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      OrganizationMember[]
+
+  @@unique([organizationId, name])
+}
+
+model Team {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  createdAt      DateTime @default(now())
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      OrganizationMember[]
+
+  @@unique([organizationId, name])
+}
+
+model WorkspaceSettings {
+  id             String   @id @default(cuid())
+  organizationId String   @unique
+  timezone       String   @default("UTC")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model Invitation {
+  id              String           @id @default(cuid())
+  organizationId  String
+  userId          String
+  inviteTokenHash String           @unique
+  expiresAt       DateTime
+  status          InvitationStatus @default(PENDING)
+  acceptedAt      DateTime?
+  createdBy       String
+  resendCount     Int              @default(0)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  creator      User         @relation("InvitationCreator", fields: [createdBy], references: [id])
+
+  @@index([organizationId, status])
+  @@index([userId])
+}
+
+model Session {
+  id               String        @id @default(cuid())
+  userId           String
+  organizationId   String
+  refreshTokenHash String        @unique
+  status           SessionStatus @default(ACTIVE)
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+model EmailVerificationToken {
+  id             String      @id @default(cuid())
+  organizationId String
+  userId         String
+  tokenHash      String      @unique
+  status         TokenStatus @default(PENDING)
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PasswordResetToken {
+  id             String      @id @default(cuid())
+  organizationId String
+  userId         String
+  tokenHash      String      @unique
+  status         TokenStatus @default(PENDING)
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

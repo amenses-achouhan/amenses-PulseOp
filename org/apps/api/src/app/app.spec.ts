@@ -9,12 +9,16 @@ describe('GET /', () => {
     server.register(app);
   });
 
-  it('should respond with a message', async () => {
+  it('should respond with API status', async () => {
     const response = await server.inject({
       method: 'GET',
       url: '/',
     });
 
-    expect(response.json()).toEqual({ message: 'Hello API' });
+    expect(response.json()).toEqual({
+      name: 'PulseOps API',
+      status: 'running',
+      database: expect.any(String),
+    });
   });
 });
