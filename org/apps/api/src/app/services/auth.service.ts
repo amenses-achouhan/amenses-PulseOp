@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { PrismaClient, RoleName } from '@prisma/client';
+import { AppError } from '../utils/errors';
 import { authCookieNames, cookieSecure, env } from '../config/env';
 import { emailService } from './email.service';
 import {
@@ -22,6 +23,8 @@ type JwtInput = {
   role: RoleName;
   email: string;
 };
+
+const DEFAULT_TEAM_NAME = 'Default';
 
 const defaultRoles: RoleName[] = [
   'OWNER',
@@ -58,6 +61,7 @@ export class AuthService {
     name?: string;
     email: string;
     password: string;
+    phone?: string;
   }) {
     const email = normalizeEmail(input.email);
     const slug = slugify(input.workspaceSlug);
@@ -65,11 +69,14 @@ export class AuthService {
     const verificationToken = randomToken();
     const verificationHash = hashToken(verificationToken);
 
-    const result = await this.prisma.$transaction(async (tx) => {
+    let result: any;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
       const organization = await tx.organization.create({
         data: {
           name: input.organizationName.trim(),
           slug,
+          phone: input.phone?.trim() || null,
         },
       });
 
@@ -92,7 +99,7 @@ export class AuthService {
         tx.team.create({
           data: {
             organizationId: organization.id,
-            name: 'Default',
+            name: DEFAULT_TEAM_NAME,
           },
         }),
       ]);
@@ -138,7 +145,14 @@ export class AuthService {
       });
 
       return { organization, user, member, role: ownerRole };
-    });
+      });
+    } catch (error: any) {
+      // Prisma P2002 = unique constraint violation (duplicate slug or email)
+      if (error?.code === 'P2002') {
+        throw new AppError('CONFLICT', 'An organization with this slug or email already exists');
+      }
+      throw error;
+    }
 
     const verificationUrl = `${env.FRONTEND_URL}/verify-email?token=${verificationToken}`;
     const emailResult = await emailService.sendVerificationEmail({
@@ -146,6 +160,10 @@ export class AuthService {
       name: result.user.name,
       verificationUrl,
     });
+
+    if (!emailResult.delivered) {
+      console.warn(`[AuthService] Verification email not delivered to ${result.user.email}: ${emailResult.reason ?? 'unknown'}`);
+    }
 
     return {
       organization: result.organization,
@@ -163,7 +181,7 @@ export class AuthService {
     });
 
     if (!verification || verification.status !== 'PENDING') {
-      throw new Error('Verification token is invalid');
+      throw new AppError('VALIDATION_ERROR', 'Verification token is invalid');
     }
 
     if (verification.expiresAt <= new Date()) {
@@ -171,7 +189,7 @@ export class AuthService {
         where: { id: verification.id },
         data: { status: 'EXPIRED' },
       });
-      throw new Error('Verification token has expired');
+      throw new AppError('VALIDATION_ERROR', 'Verification token has expired');
     }
 
     const user = await this.prisma.$transaction(async (tx) => {
@@ -198,10 +216,10 @@ export class AuthService {
       where: { slug: slugify(input.organizationSlug) },
     });
     if (!organization) {
-      throw new Error('Workspace was not found');
+      throw new AppError('NOT_FOUND', 'Workspace was not found');
     }
     if (organization.status !== 'ACTIVE') {
-      throw new Error('Workspace is not active');
+      throw new AppError('FORBIDDEN', 'Workspace is not active');
     }
 
     const user = await this.prisma.user.findUnique({
@@ -219,23 +237,27 @@ export class AuthService {
       },
     });
     if (!user) {
-      throw new Error('User was not found');
+      throw new AppError('NOT_FOUND', 'User was not found');
     }
 
     const member = user.memberships[0];
     if (!member || member.status !== 'ACTIVE') {
-      throw new Error('Membership is not active');
+      throw new AppError('FORBIDDEN', 'Membership is not active');
     }
     if (user.status !== 'ACTIVE') {
-      throw new Error('Account is not active');
+      throw new AppError('FORBIDDEN', 'Account is not active');
     }
     if (!user.emailVerifiedAt) {
-      throw new Error('Email verification is required');
+      throw new AppError('FORBIDDEN', 'Email verification is required');
     }
 
     const ok = await verifyPassword(user.passwordHash, input.password);
     if (!ok) {
-      throw new Error('Password is incorrect');
+      throw new AppError('VALIDATION_ERROR', 'Password is incorrect');
+    }
+
+    if (user.mustChangePassword) {
+      throw new AppError('PASSWORD_CHANGE_REQUIRED', 'You must change your password before proceeding');
     }
 
     await this.prisma.user.update({
@@ -260,7 +282,7 @@ export class AuthService {
 
   async refresh(app: FastifyInstance, reply: FastifyReply, refreshToken?: string) {
     if (!refreshToken) {
-      throw new Error('Refresh token is required');
+      throw new AppError('UNAUTHORIZED', 'Refresh token is required');
     }
 
     const refreshTokenHash = hashToken(refreshToken);
@@ -279,7 +301,11 @@ export class AuthService {
       session.user.status !== 'ACTIVE' ||
       session.organization.status !== 'ACTIVE'
     ) {
-      throw new Error('Refresh session is invalid');
+      throw new AppError('UNAUTHORIZED', 'Refresh session is invalid');
+    }
+
+    if (session.user.mustChangePassword) {
+      throw new AppError('PASSWORD_CHANGE_REQUIRED', 'You must change your password before proceeding');
     }
 
     const member = await this.prisma.organizationMember.findFirstOrThrow({
@@ -347,13 +373,22 @@ export class AuthService {
           },
         }),
         input.teamId
-          ? tx.team.findFirst({
-              where: { id: input.teamId, organizationId: input.organizationId },
+          ? tx.team.findUnique({
+              where: { id: input.teamId },
             })
           : tx.team.findFirst({
-              where: { organizationId: input.organizationId, name: 'Default' },
+              where: { organizationId: input.organizationId, name: DEFAULT_TEAM_NAME },
             }),
       ]);
+
+      if (!team) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          input.teamId
+            ? 'Specified team not found'
+            : 'Default team not found — contact your administrator'
+        );
+      }
 
       const user = await tx.user.create({
         data: {
@@ -399,6 +434,10 @@ export class AuthService {
       acceptUrl,
     });
 
+    if (!emailResult.delivered) {
+      console.warn(`[AuthService] Invitation email not delivered to ${result.user.email}: ${emailResult.reason ?? 'unknown'}`);
+    }
+
     const user = await this.prisma.user.update({
       where: { id: result.user.id },
       data: { status: 'INVITED' },
@@ -430,14 +469,14 @@ export class AuthService {
     });
 
     if (!invitation || invitation.status !== 'PENDING') {
-      throw new Error('Invitation is invalid');
+      throw new AppError('VALIDATION_ERROR', 'Invitation is invalid');
     }
     if (invitation.expiresAt <= new Date()) {
       await this.prisma.invitation.update({
         where: { id: invitation.id },
         data: { status: 'EXPIRED' },
       });
-      throw new Error('Invitation has expired');
+      throw new AppError('VALIDATION_ERROR', 'Invitation has expired');
     }
 
     return {
@@ -467,10 +506,10 @@ export class AuthService {
     });
 
     if (!invitation || invitation.status !== 'PENDING') {
-      throw new Error('Invitation is invalid');
+      throw new AppError('VALIDATION_ERROR', 'Invitation is invalid');
     }
     if (invitation.expiresAt <= new Date()) {
-      throw new Error('Invitation has expired');
+      throw new AppError('VALIDATION_ERROR', 'Invitation has expired');
     }
 
     const passwordOk = await verifyPassword(
@@ -478,7 +517,7 @@ export class AuthService {
       input.temporaryPassword
     );
     if (!passwordOk) {
-      throw new Error('Temporary password is incorrect');
+      throw new AppError('VALIDATION_ERROR', 'Temporary password is incorrect');
     }
 
     const newPasswordHash = await hashPassword(input.newPassword);
@@ -542,10 +581,10 @@ export class AuthService {
       include: { user: true, organization: true },
     });
     if (!existing || existing.status !== 'PENDING') {
-      throw new Error('Invitation cannot be resent');
+      throw new AppError('CONFLICT', 'Invitation cannot be resent');
     }
     if (existing.resendCount >= 3) {
-      throw new Error('Invitation resend limit reached');
+      throw new AppError('CONFLICT', 'Invitation resend limit reached');
     }
 
     const temporaryPassword = randomTemporaryPassword();
@@ -583,6 +622,10 @@ export class AuthService {
       temporaryPassword,
       acceptUrl,
     });
+
+    if (!email.delivered) {
+      console.warn(`[AuthService] Resend invitation email not delivered to ${existing.user.email}: ${email.reason ?? 'unknown'}`);
+    }
 
     return {
       invitation: {
@@ -632,6 +675,10 @@ export class AuthService {
       resetUrl,
     });
 
+    if (!email.delivered) {
+      console.warn(`[AuthService] Password reset email not delivered to ${user.email}: ${email.reason ?? 'unknown'}`);
+    }
+
     return { accepted: true, email };
   }
 
@@ -643,23 +690,26 @@ export class AuthService {
     });
 
     if (!reset || reset.status !== 'PENDING') {
-      throw new Error('Password reset token is invalid');
+      throw new AppError('VALIDATION_ERROR', 'Password reset token is invalid');
     }
     if (reset.expiresAt <= new Date()) {
       await this.prisma.passwordResetToken.update({
         where: { id: reset.id },
         data: { status: 'EXPIRED' },
       });
-      throw new Error('Password reset token has expired');
+      throw new AppError('VALIDATION_ERROR', 'Password reset token has expired');
     }
     if (reset.user.status !== 'ACTIVE') {
-      throw new Error('Password reset is only available for active users');
+      throw new AppError('FORBIDDEN', 'Password reset is only available for active users');
     }
 
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: reset.userId },
-        data: { passwordHash: await hashPassword(input.newPassword) },
+        data: {
+          passwordHash: await hashPassword(input.newPassword),
+          mustChangePassword: false,
+        },
       }),
       this.prisma.passwordResetToken.update({
         where: { id: reset.id },
@@ -674,6 +724,43 @@ export class AuthService {
     return { reset: true };
   }
 
+  async changePassword(
+    userId: string,
+    organizationId: string,
+    currentPassword: string,
+    newPassword: string
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId, organizationId },
+    });
+
+    if (!user) {
+      throw new AppError('NOT_FOUND', 'User was not found');
+    }
+
+    if (user.status !== 'ACTIVE') {
+      throw new AppError('FORBIDDEN', 'Account is not active');
+    }
+
+    const isValid = await verifyPassword(user.passwordHash, currentPassword);
+    if (!isValid) {
+      throw new AppError('VALIDATION_ERROR', 'Current password is incorrect');
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash: await hashPassword(newPassword) },
+      }),
+      this.prisma.session.updateMany({
+        where: { userId, status: 'ACTIVE' },
+        data: { status: 'REVOKED', revokedAt: new Date() },
+      }),
+    ]);
+
+    return { changed: true };
+  }
+
   private async issueAuthCookies(
     app: FastifyInstance,
     reply: FastifyReply,
@@ -681,13 +768,13 @@ export class AuthService {
   ) {
     const accessToken = await app.jwt.sign(
       {
+        sub: input.userId,
         organizationId: input.organizationId,
         memberId: input.memberId,
         role: input.role,
         email: input.email,
       },
       {
-        sub: input.userId,
         expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       }
     );

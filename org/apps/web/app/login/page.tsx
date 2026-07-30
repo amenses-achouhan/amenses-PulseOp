@@ -1,30 +1,57 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useState } from 'react';
+import { FormEvent, Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import styles from '../page.module.css';
-import { apiRequest } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { ApiError } from '../lib/api';
+import { Button, ErrorAlert, FormField, Input } from '../lib/components';
 
-export default function LoginPage() {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function LoginForm() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { login } = useAuth();
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [emailError, setEmailError] = useState('');
+
+  function validateEmail(email: string): boolean {
+    if (!EMAIL_REGEX.test(email)) {
+      setEmailError('Enter a valid email address');
+      return false;
+    }
+    setEmailError('');
+    return true;
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     const form = new FormData(event.currentTarget);
+    const email = form.get('email') as string;
 
+    if (!validateEmail(email)) return;
+
+    setLoading(true);
     try {
-      await apiRequest('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          organizationSlug: form.get('organizationSlug'),
-          email: form.get('email'),
-          password: form.get('password'),
-        }),
-      });
-      window.location.href = '/dashboard';
+      await login(
+        form.get('organizationSlug') as string,
+        email,
+        form.get('password') as string
+      );
+      const redirect = searchParams.get('redirect') || '/dashboard';
+      router.push(redirect);
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'PASSWORD_CHANGE_REQUIRED') {
+        router.push('/change-password?reason=mustChangePassword');
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -37,24 +64,41 @@ export default function LoginPage() {
         </nav>
         <h1>Sign in</h1>
         <form className={styles.form} onSubmit={submit}>
-          <label>
-            Workspace slug
-            <input name="organizationSlug" required />
-          </label>
-          <label>
-            Email
-            <input name="email" type="email" required />
-          </label>
-          <label>
-            Password
-            <input name="password" type="password" required />
-          </label>
-          <button className={styles.button} type="submit">
+          <FormField label="Workspace slug">
+            <Input name="organizationSlug" required placeholder="my-org" />
+          </FormField>
+          <FormField label="Email" error={emailError || undefined}>
+            <Input
+              name="email"
+              type="email"
+              error={emailError || undefined}
+              required
+              autoComplete="email"
+              onChange={() => setEmailError('')}
+            />
+          </FormField>
+          <FormField label="Password">
+            <Input
+              name="password"
+              type="password"
+              required
+              autoComplete="current-password"
+            />
+          </FormField>
+          <Button type="submit" loading={loading}>
             Sign in
-          </button>
+          </Button>
         </form>
-        {error && <div className={styles.error}>{error}</div>}
+        <ErrorAlert message={error} />
       </section>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<main className={styles.shell}><section className={styles.panel}><p>Loading...</p></section></main>}>
+      <LoginForm />
+    </Suspense>
   );
 }

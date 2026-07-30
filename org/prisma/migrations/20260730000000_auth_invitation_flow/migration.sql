@@ -21,16 +21,17 @@ CREATE TYPE "SessionStatus" AS ENUM ('ACTIVE', 'REVOKED', 'EXPIRED');
 CREATE TYPE "TokenStatus" AS ENUM ('PENDING', 'USED', 'EXPIRED');
 
 CREATE TABLE "Organization" (
-  "id" TEXT NOT NULL,
-  "name" TEXT NOT NULL,
-  "slug" TEXT NOT NULL,
-  "ownerId" TEXT,
-  "status" "OrganizationStatus" NOT NULL DEFAULT 'ACTIVE',
-  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" TIMESTAMP(3) NOT NULL,
-  CONSTRAINT "Organization_pkey" PRIMARY KEY ("id")
-);
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "phone" TEXT,
+    "ownerId" TEXT,
+    "status" "OrganizationStatus" NOT NULL DEFAULT 'ACTIVE',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
+    CONSTRAINT "Organization_pkey" PRIMARY KEY ("id")
+);
 CREATE TABLE "User" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,

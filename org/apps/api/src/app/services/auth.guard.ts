@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { RoleName } from '@prisma/client';
+import type { FastifyJWT } from '@fastify/jwt';
 import { authCookieNames } from '../config/env';
 
 const roleRank: Record<RoleName, number> = {
@@ -21,7 +22,7 @@ export async function authenticate(
   }
 
   try {
-    const payload = await app.jwt.verify(token);
+    const payload = await app.jwt.verify<FastifyJWT['payload']>(token);
     const member = await app.prisma.organizationMember.findFirst({
       where: {
         id: payload.memberId,

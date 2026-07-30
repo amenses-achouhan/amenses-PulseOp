@@ -3,6 +3,7 @@ import { env } from '../config/env';
 
 type EmailResult = {
   delivered: boolean;
+  reason?: string;
   preview?: Record<string, string>;
 };
 
@@ -60,17 +61,22 @@ export class EmailService {
     preview: Record<string, string>;
   }): Promise<EmailResult> {
     if (!this.resend) {
-      return { delivered: false, preview: input.preview };
+      return { delivered: false, reason: 'No API key configured', preview: input.preview };
     }
 
-    await this.resend.emails.send({
-      from: env.EMAIL_FROM,
-      to: input.to,
-      subject: input.subject,
-      html: input.html,
-    });
-
-    return { delivered: true };
+    try {
+      await this.resend.emails.send({
+        from: env.EMAIL_FROM,
+        to: input.to,
+        subject: input.subject,
+        html: input.html,
+      });
+      return { delivered: true };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Unknown email error';
+      console.warn(`[EmailService] Failed to send email: ${reason}`);
+      return { delivered: false, reason };
+    }
   }
 }
 

@@ -7,6 +7,7 @@ import {
   authenticate,
   canInviteRole,
 } from '../services/auth.guard';
+import { errorResponse } from '../utils/errors';
 
 const organizationParamsSchema = z.object({
   id: z.string().min(1),
@@ -24,9 +25,7 @@ const resendParamsSchema = z.object({
   invitationId: z.string().min(1),
 });
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Request failed';
-}
+
 
 export default async function organizationRoutes(app: FastifyInstance) {
   const authService = new AuthService(app.prisma);
@@ -40,20 +39,21 @@ export default async function organizationRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: 'Organization access denied' });
       }
 
+      // Role-based field visibility
+      const role = request.auth.role;
+      const userSelect =
+        role === 'OWNER' || role === 'ADMIN'
+          ? { id: true, name: true, email: true, status: true, mustChangePassword: true }
+          : role === 'PROJECT_MANAGER' || role === 'TECH_LEAD'
+            ? { id: true, name: true, email: true }
+            : { id: true, name: true };
+
       return app.prisma.organizationMember.findMany({
         where: { organizationId: params.id },
         include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              status: true,
-              mustChangePassword: true,
-            },
-          },
-          role: true,
-          team: true,
+          user: { select: userSelect },
+          role: { select: { id: true, name: true } },
+          team: { select: { id: true, name: true } },
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -91,7 +91,7 @@ export default async function organizationRoutes(app: FastifyInstance) {
 
         return reply.code(201).send(result);
       } catch (error) {
-        return reply.code(400).send({ error: errorMessage(error) });
+        return reply.code(400).send(errorResponse(error));
       }
     }
   );
@@ -114,7 +114,7 @@ export default async function organizationRoutes(app: FastifyInstance) {
           params.id
         );
       } catch (error) {
-        return reply.code(400).send({ error: errorMessage(error) });
+        return reply.code(400).send(errorResponse(error));
       }
     }
   );

@@ -18,4 +18,6 @@ module.exports = {
   },
   moduleFileExtensions: ['ts', 'js', 'html'],
   coverageDirectory: 'test-output/jest/coverage',
+  testPathIgnorePatterns: ['e2e/', 'src/app/routes/test.ts'],
+  setupFiles: ['<rootDir>/jest-setup.js'],
 };

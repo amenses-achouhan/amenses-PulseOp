@@ -2,6 +2,17 @@
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
+export class ApiError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
@@ -17,7 +28,11 @@ export async function apiRequest<T>(
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error ?? 'Request failed');
+    throw new ApiError(
+      data.code ?? 'INTERNAL_ERROR',
+      data.error ?? 'Request failed',
+      response.status
+    );
   }
   return data as T;
 }

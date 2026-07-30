@@ -4,17 +4,29 @@ import Link from 'next/link';
 import { FormEvent, useState } from 'react';
 import styles from '../page.module.css';
 import { apiRequest } from '../lib/api';
+import { Button, ErrorAlert, FormField, Input } from '../lib/components';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function ForgotPasswordPage() {
+  const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [emailError, setEmailError] = useState('');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     setMessage('');
     const form = new FormData(event.currentTarget);
+    const email = form.get('email') as string;
 
+    if (!EMAIL_REGEX.test(email)) {
+      setEmailError('Enter a valid email address');
+      return;
+    }
+
+    setLoading(true);
     try {
       const result = await apiRequest<{ email?: { preview?: unknown } }>(
         '/auth/forgot-password',
@@ -22,7 +34,7 @@ export default function ForgotPasswordPage() {
           method: 'POST',
           body: JSON.stringify({
             organizationSlug: form.get('organizationSlug'),
-            email: form.get('email'),
+            email,
           }),
         }
       );
@@ -31,6 +43,8 @@ export default function ForgotPasswordPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Reset request failed');
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -42,20 +56,25 @@ export default function ForgotPasswordPage() {
         </nav>
         <h1>Forgot password</h1>
         <form className={styles.form} onSubmit={submit}>
-          <label>
-            Workspace slug
-            <input name="organizationSlug" required />
-          </label>
-          <label>
-            Email
-            <input name="email" type="email" required />
-          </label>
-          <button className={styles.button} type="submit">
+          <FormField label="Workspace slug">
+            <Input name="organizationSlug" required placeholder="my-org" />
+          </FormField>
+          <FormField label="Business email" error={emailError || undefined}>
+            <Input
+              name="email"
+              type="email"
+              error={emailError || undefined}
+              required
+              autoComplete="email"
+              onChange={() => setEmailError('')}
+            />
+          </FormField>
+          <Button type="submit" loading={loading}>
             Send reset link
-          </button>
+          </Button>
         </form>
         {message && <div className={styles.notice}>{message}</div>}
-        {error && <div className={styles.error}>{error}</div>}
+        <ErrorAlert message={error} />
       </section>
     </main>
   );

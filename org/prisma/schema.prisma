@@ -60,6 +60,7 @@ model Organization {
   id        String             @id @default(cuid())
   name      String
   slug      String             @unique
+  phone     String?
   ownerId   String?
   status    OrganizationStatus @default(ACTIVE)
   createdAt DateTime           @default(now())
