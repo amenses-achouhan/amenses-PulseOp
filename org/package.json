@@ -7,7 +7,9 @@
     "infra:down": "docker compose --env-file infra/.env.docker -f infra/docker-compose.yml down",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",
     "prisma:migrate:dev": "prisma migrate dev --schema prisma/schema.prisma",
-    "prisma:migrate:deploy": "prisma migrate deploy --schema prisma/schema.prisma"
+    "prisma:migrate:deploy": "prisma migrate deploy --schema prisma/schema.prisma",
+    "dev:api": "nx serve api",
+    "dev:web": "nx dev web"
   },
   "private": true,
   "devDependencies": {

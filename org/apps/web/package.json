@@ -2,6 +2,11 @@
   "name": "@org/web",
   "version": "0.0.1",
   "private": true,
+  "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "start": "next start -p 3001"
+  },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",
     "next": "~16.1.6",

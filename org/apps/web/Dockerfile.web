@@ -50,6 +50,7 @@ COPY --from=builder /app .
 
 WORKDIR /app/apps/web
 
+# Container listens on 3000; docker-compose maps host 3001 (dev) or 80 (prod)
 EXPOSE 3000
 
 CMD ["node", "/app/node_modules/next/dist/bin/next", "start", "-p", "3000"]
